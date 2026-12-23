@@ -3,8 +3,9 @@ import { N, B, LANE, gx, edgeAllowed, mulberry32 } from './config.js';
 import {
   carGeometry, busGeometry, scooterGeometry, autoGeometry, vcMat, autoBackDecals, AUTO_NAMES, randomPlate,
   busDecals, BUS_NAMES, conductorGeometry, elephantGeometry, cowGeometry, fishCycleGeometry, ambassadorGeometry,
-  tempoGeometry, goodsAutoGeometry, schoolVanGeometry, jeepGeometry, miniGeometry, benzGeometry, vcPaint,
+  tempoGeometry, goodsAutoGeometry, schoolVanGeometry, jeepGeometry, miniGeometry, benzGeometry, vcPaint, policeGeometry, policeExtras,
 } from './models.js';
+import { roadInfo } from './rules.js';
 import { PARTIES } from './prints.js';
 
 const TURN_IN = 6;      // lanes stop this far from a junction centre; the turn curve fills the gap
@@ -22,6 +23,7 @@ const TYPES = {
   fish: { halfLen: 0.9, halfW: 0.4, max: 4.2, accel: 1.5 },
   cow: { halfLen: 1.2, halfW: 0.5, max: 0.6, accel: 0.5 },
   jeep: { halfLen: 1.9, halfW: 0.85, max: 5, accel: 1.8 },
+  police: { halfLen: 1.95, halfW: 0.85, max: 10.5, accel: 3.0 },
   elephant: { halfLen: 2.4, halfW: 1.1, max: 0.9, accel: 0.4 },
   // the rich kids: far too fast, straight through red lights
   // real figures: JCW Countryman 0–100 in 5.4 s, E-Class 0–100 in 6.2 s, both braking at ~1 g, both let
@@ -109,7 +111,7 @@ export class Traffic {
     this.signalAt = new Map(world.signals.map((s) => [`${s.i},${s.j}`, s]));
     this.r = mulberry32(77);
     const mix = [...Array(11).fill('car'), ...Array(9).fill('auto'), ...Array(7).fill('scooter'), ...Array(5).fill('bus'),
-      'taxi', 'taxi', 'tempo', 'tempo', 'goods', 'goods', 'van', 'fish', 'fish', 'cow', 'cow', 'cow', 'jeep', 'jeep'];
+      'taxi', 'taxi', 'tempo', 'tempo', 'goods', 'goods', 'van', 'fish', 'fish', 'cow', 'cow', 'cow', 'jeep', 'jeep', 'police', 'police', 'police'];
     for (const type of mix) this.spawn(type, avoid);
     // scooter swarms: packs of four riding two abreast, weaving a little, sticking with their leader
     for (let n = 0; n < 6; n++) {
@@ -186,6 +188,7 @@ export class Traffic {
       else if (type === 'cow') geo = cowGeometry(r() < 0.6 ? '#e8e2d6' : '#7a5232');
       else if (type === 'jeep') { c.party = PARTIES[Math.floor(r() * PARTIES.length)]; geo = jeepGeometry(c.party.col); }
       else if (type === 'elephant') geo = elephantGeometry(opts.parasol);
+      else if (type === 'police') geo = policeGeometry();
       else if (type === 'mini') geo = miniGeometry();
       else if (type === 'benz') geo = benzGeometry();
       else { const [a, b, k] = BUSES[Math.floor(r() * BUSES.length)]; geo = busGeometry(a, b, k); c.gov = k; c.cols = [a, b]; }
@@ -193,6 +196,7 @@ export class Traffic {
       if (c.reckless) c.mesh.rotation.order = 'YXZ';   // heading last, so pitch and roll stay the car's own
       c.mesh.castShadow = true;
       if (!['cow', 'elephant', 'fish'].includes(type)) c.mesh.add(vehicleLights(c));
+      if (type === 'police') { const x = policeExtras(); c.mesh.add(x); c.bar = x.userData.bar; c.police = true; }
       if (type === 'bus') {
         c.mesh.add(busDecals(c.gov ? 'കെ.ആർ.ടി.സി' : BUS_NAMES[Math.floor(r() * BUS_NAMES.length)], c.gov ? ['#f2c200', '#7a0a0a'] : [c.cols[1], c.cols[0]], c.gov));
         if (!c.gov) { const cd = new THREE.Mesh(conductorGeometry(), vcMat); cd.position.set(1.3, 0.2, 3.9); cd.rotation.y = Math.PI / 2; c.mesh.add(cd); }
@@ -360,6 +364,8 @@ export class Traffic {
   update(dt, t, player, events) {
     this.time = t;
     for (const c of this.cars) {
+      // a patrol jeep on a chase is driven by the police, not by the lanes
+      if (c.ext) { if (c.state === 'turn') { this.occ.get(key(c.b))?.delete(c); c.state = 'lane'; } continue; }
       // deadlock breaker: a car stuck for a long time drives through other AI cars briefly
       if (c.speed < 0.2) c.stuck = (c.stuck ?? 0) + dt; else c.stuck = 0;
       if (c.stuck > 7) { c.ghost = 2.5; c.stuck = 0; }
@@ -463,6 +469,25 @@ export class Traffic {
       this.place(c);
       this.sync(c);
     }
+  }
+
+  // back into a lane after the police drove it somewhere (the nearest lane, in the direction it faces)
+  rejoin(c) {
+    const { x, z } = c.pos;
+    const info = roadInfo(x, z);
+    const axis = info && !info.junction ? info.axis : Math.abs(Math.sin(c.heading)) > 0.7 ? 'x' : 'z';
+    const line = info && !info.junction ? info.line : Math.max(0, Math.min(N, Math.round(((axis === 'z' ? x : z) + N * B / 2) / B)));
+    const along = axis === 'z' ? z : x;
+    const k0 = Math.max(0, Math.min(N - 1, Math.floor((along + N * B / 2) / B)));
+    let dir = Math.sign(axis === 'z' ? Math.cos(c.heading) : Math.sin(c.heading)) || 1;
+    const node = (k) => (axis === 'z' ? [line, k] : [k, line]);
+    let a = node(dir > 0 ? k0 : k0 + 1), b = node(dir > 0 ? k0 + 1 : k0);
+    if (!edgeAllowed(a[0], a[1], b[0], b[1])) { [a, b] = [b, a]; dir = -dir; }
+    this.setLane(c, a, b);
+    const s0 = axis === 'z' ? (z - c.start[1]) * c.f[1] : (x - c.start[0]) * c.f[0];
+    c.s = Math.max(0, Math.min(c.laneLen - 1, s0));
+    c.side = 0; c.ghost = 3; c.speed = Math.min(c.speed, 4); c.kick = null;
+    this.place(c); this.sync(c);
   }
 
   // Treat each vehicle as a capsule along its heading; push the player out.

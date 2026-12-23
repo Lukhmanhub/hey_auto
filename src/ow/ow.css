@@ -1,0 +1,250 @@
+/* Open World. The road stays the main thing on screen: everything else is small and shows only when needed.
+   Sizes and spacing follow the 8-point grid (steps of 4 or 8). */
+
+.ow-hud { position: fixed; inset: 0; pointer-events: none; }
+.ow-hud button, .ow-hud a, .ow-card { pointer-events: auto; }
+.ow-card, .ow-stats, .ow-right .ow-map, .ow-alert, .ow-speed, .ow-clock {
+  background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+
+/* ---------- top left: money, energy, petrol ---------- */
+.ow-stats { position: absolute; top: 16px; left: 16px; width: 232px; padding: 12px 16px; border-radius: 16px; display: flex; flex-direction: column; gap: 8px; }
+.ow-money small { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.ow-money b { font-size: 28px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.ow-money b.neg { color: #ff9a8a; }
+.ow-meter { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; height: 24px; }
+.ow-meter .ic { width: 24px; height: 24px; display: grid; place-items: center; color: var(--muted); }
+.ow-meter .ic svg { width: 20px; height: 20px; }
+.ow-meter .bar { position: relative; height: 8px; margin: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.ow-meter .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; transition: width 0.4s ease; }
+.ow-meter .bar u { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: rgba(255, 255, 255, 0.28); transition: width 0.2s ease; }
+#ow-energy .bar i { background: linear-gradient(90deg, #e0a030, #ffd36b); }
+#ow-petrol .bar i { background: linear-gradient(90deg, #4fa3d9, #8fd0ff); }
+.ow-meter .pct { min-width: 40px; text-align: right; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--muted); }
+/* low: the icon and a word say it too, not only the colour */
+.ow-meter.low .ic { color: #ffb300; }
+.ow-meter.low .pct { color: #ffcf66; }
+.ow-meter.low .bar i { background: linear-gradient(90deg, #d84315, #ff8a50); }
+.ow-meter.empty .ic { color: #ff6e5a; animation: blink 0.9s steps(2) infinite; }
+.ow-warn { display: flex; flex-wrap: wrap; gap: 4px; }
+.ow-warn:empty { display: none; }
+.ow-warn span { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 8px; font-size: 12px; font-weight: 800; background: rgba(255, 179, 0, 0.16); color: #ffcf66; }
+.ow-warn span.bad { background: rgba(255, 74, 58, 0.2); color: #ff9a8a; }
+.ow-warn svg { width: 16px; height: 16px; }
+
+/* ---------- top centre: one alert at a time ---------- */
+.ow-alert { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100vw - 560px)); min-width: 240px; padding: 8px 16px; border-radius: 99px; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; animation: ow-drop 0.3s cubic-bezier(0.2, 1, 0.3, 1); }
+.ow-alert span { overflow: hidden; text-overflow: ellipsis; }
+.ow-alert .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--auto); flex: none; }
+.ow-alert[data-k='warn'] .dot { background: #ffb300; }
+.ow-alert[data-k='bad'] .dot { background: var(--red); }
+.ow-alert[data-k='cash'] .dot { background: var(--green); }
+@keyframes ow-drop { from { opacity: 0; transform: translate(-50%, -8px); } }
+.ow-speech { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); max-width: 480px; }
+
+/* ---------- top right: clock, small map, road name, map credit ---------- */
+.ow-right { position: absolute; top: 16px; right: 16px; width: 176px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ow-clock { height: 32px; padding: 0 16px; border-radius: 99px; display: flex; align-items: center; gap: 4px; }
+.ow-clock b { font-family: var(--lcd); font-size: 20px; font-weight: 400; color: #ffe9b0; }
+.ow-clock small { font-size: 12px; font-weight: 800; color: rgba(255, 233, 176, 0.75); }
+.ow-clock span { font-size: 12px; color: var(--muted); margin-left: 4px; }
+.ow-map { position: relative; width: 176px; height: 176px; border-radius: 50%; overflow: hidden; transition: width 0.3s ease, height 0.3s ease; }
+.ow-map canvas { width: 100%; height: 100%; display: block; }
+.ow-map-x { position: absolute; inset: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
+.ow-map-key { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 0; border-radius: 99px; background: rgba(17, 21, 17, 0.8); font-size: 11px; font-weight: 800; color: var(--muted); pointer-events: none; }
+.ow-map-key kbd { font-size: 10px; min-width: 14px; padding: 0 3px; }
+html.touch .ow-map-key kbd { display: none; }
+/* the route you set on the city map */
+.ow-wp { display: inline-flex; align-items: center; gap: 8px; max-width: 176px; height: 32px; padding: 2px 8px 0 12px; border-radius: 99px; border: 1px solid var(--glass-line); background: var(--glass); color: var(--text); font: 700 12px var(--ui); cursor: pointer; pointer-events: auto; }
+.ow-wp #wp-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; flex: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
+.wp-x { margin-left: auto; font-size: 16px; color: var(--muted); }
+.ow-wp:hover .wp-x { color: var(--text); }
+.ow-hud.bigmap .ow-right { width: 368px; }
+.ow-hud.bigmap .ow-map { width: 368px; height: 368px; }
+.ow-road { max-width: 176px; font-size: 12px; font-weight: 700; color: var(--text); text-align: center; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ow-road:empty { display: none; }
+.ow-osm { font-size: 11px; color: rgba(255, 255, 255, 0.85); text-decoration: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
+.ow-osm:hover { text-decoration: underline; }
+
+/* ---------- bottom left: speed ---------- */
+.ow-speed { position: absolute; left: 16px; bottom: 16px; height: 48px; padding: 0 16px; border-radius: 16px; display: flex; align-items: baseline; gap: 4px; line-height: 48px; }
+.ow-speed b { font-family: var(--lcd); font-size: 28px; font-weight: 400; color: #ffe9b0; }
+.ow-speed small { font-size: 12px; font-weight: 700; color: var(--muted); }
+
+/* ---------- cards (passenger, shop, help) ---------- */
+.ow-card { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(400px, calc(100vw - 32px)); padding: 16px; border-radius: 16px; animation: ow-up 0.3s cubic-bezier(0.2, 1, 0.3, 1); }
+@keyframes ow-up { from { opacity: 0; transform: translate(-50%, 16px); } }
+.ow-card small { display: block; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.ow-card b { font-size: 20px; font-weight: 800; line-height: 1.2; }
+.ow-card .primary, .ow-card .ghost { border: 0; border-radius: 99px; height: 40px; padding: 4px 16px 0; font: 800 16px var(--ui); cursor: pointer; }
+.ow-card kbd { font-size: 11px; padding: 0 4px; min-width: 16px; margin: 0 0 0 4px; vertical-align: 1px; }
+html.touch .ow-card kbd { display: none; }
+.pc-top, .sh-top { display: flex; align-items: center; gap: 12px; }
+.pc-av { width: 40px; height: 40px; border-radius: 50%; flex: none; background: var(--auto); display: grid; place-items: center; font-size: 20px; font-weight: 800; color: var(--ink); }
+.pc-fare { margin-left: auto; font-family: var(--lcd); font-size: 28px; color: #8ff5cf; text-shadow: 0 0 8px rgba(143, 245, 207, 0.4); font-variant-numeric: tabular-nums; }
+.pc-line { margin-top: 8px; font-size: 16px; font-weight: 600; }
+.pc-meta { margin-top: 4px; font-size: 14px; color: var(--muted); }
+.pc-acts, .hp-acts { display: flex; gap: 8px; margin-top: 12px; }
+.pc-acts button, .hp-acts button { flex: 1; white-space: nowrap; }
+.ow-pax[data-state='riding'] .pc-acts, .ow-pax[data-state='pickup'] .pc-acts { display: none; }
+.sh-ic { width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center; background: var(--auto); color: var(--ink); }
+.sh-ic svg { width: 24px; height: 24px; }
+.sh-what { margin: 8px 0 12px; font-size: 16px; font-weight: 600; }
+.sh-what em { font-style: normal; color: var(--muted); font-weight: 500; }
+.sh-buy { width: 100%; }
+.sh-buy:disabled { opacity: 0.5; cursor: default; }
+.sh-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); min-height: 16px; }
+.sh-note:empty { display: none; }
+.sh-prog { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; margin-bottom: 12px; }
+.sh-prog i { display: block; height: 100%; width: 0; background: var(--green); border-radius: 99px; }
+.ow-help p { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+
+/* ---------- tired: dim the screen for a moment (or a banner instead) ---------- */
+.ow-dim { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(6, 8, 6, 0.55); animation: ow-fade 0.6s ease; }
+.ow-dim > div { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.ow-dim b { font-size: 32px; font-weight: 800; color: var(--auto); }
+.ow-dim .ml { font-family: var(--ml); font-size: 24px; font-weight: 700; }
+.ow-dim small { font-size: 14px; color: var(--muted); }
+@keyframes ow-fade { from { opacity: 0; } }
+.ow-banner { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 12px; background: #ffb300; color: #2b1d00; font-size: 16px; font-weight: 800; box-shadow: var(--glass-shadow); }
+/* rain on a windscreen with a broken wiper (driver camera, and a light veil in chase view) */
+.ow-rainglass { position: absolute; inset: 0; opacity: 0; transition: opacity 1s ease; background:
+  radial-gradient(circle at 20% 30%, rgba(200, 220, 230, 0.25) 0 6px, transparent 7px), radial-gradient(circle at 70% 60%, rgba(200, 220, 230, 0.22) 0 9px, transparent 10px),
+  radial-gradient(circle at 45% 80%, rgba(200, 220, 230, 0.2) 0 5px, transparent 6px), radial-gradient(circle at 85% 20%, rgba(200, 220, 230, 0.2) 0 7px, transparent 8px);
+  background-size: 180px 160px, 240px 220px, 140px 150px, 200px 190px; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+
+/* ---------- overlays: loading, setup, welcome, pause ---------- */
+.ow-small { width: min(440px, 100%); }
+.ow-loadbar { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; margin: 16px 0 8px; }
+.ow-loadbar i { display: block; height: 100%; width: 4%; background: var(--auto); border-radius: 99px; transition: width 0.2s ease; }
+.ow-fine { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+.ow-fine a { color: inherit; }
+.ow-setup-card { width: min(560px, 100%); }
+.ow-setup-card .logo .ml, .ow-small .logo .ml, .ow-pause-card .logo .ml { font-size: 40px; }
+.ow-field { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; font-size: 14px; font-weight: 700; color: var(--muted); }
+.ow-field > span small { font-weight: 500; margin-left: 8px; }
+.ow-field input, .ow-field textarea { height: 48px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.06); color: var(--text); padding: 4px 16px 0; font: 700 18px var(--ui); outline: none; }
+.ow-field textarea { height: auto; padding: 12px 16px; font: 500 12px var(--lcd); resize: none; }
+.ow-field input:focus, .ow-field textarea:focus { border-color: var(--auto); }
+.ow-err { margin: 8px 0 0; font-size: 14px; font-weight: 700; color: #ff9a8a; }
+.ow-stands { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: 176px; overflow-y: auto; padding-right: 4px; }
+.ow-stands button { text-align: left; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05); border-radius: 12px; padding: 8px 12px 4px; cursor: pointer; }
+.ow-stands button b { display: block; font-size: 14px; font-weight: 800; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ow-stands button small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ow-stands button.on { border-color: var(--auto); background: rgba(247, 198, 0, 0.14); }
+.ow-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.ow-swatches button { width: 40px; height: 40px; border-radius: 12px; border: 2px solid transparent; cursor: pointer; position: relative; overflow: hidden; }
+.ow-swatches button::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: var(--trim); }
+.ow-swatches button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--auto); }
+.ow-go { width: 100%; margin-top: 24px; border: 0; border-radius: 99px; height: 48px; padding-top: 4px; font: 800 20px var(--ui); cursor: pointer; }
+.ow-back { display: inline-block; font-size: 14px; font-weight: 700; color: var(--muted); text-decoration: none; margin-bottom: 8px; }
+.ow-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+.ow-sum div { padding: 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
+.ow-sum small { display: block; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.ow-sum b { font-size: 20px; font-weight: 800; }
+.ow-pause-card { width: min(600px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; }
+.ow-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); margin: 16px 0 8px; }
+.ow-tabs button { flex: 1; border: 0; background: none; border-radius: 99px; height: 32px; padding-top: 4px; font: 700 14px var(--ui); color: var(--muted); cursor: pointer; }
+.ow-tabs button.on { background: var(--auto); color: var(--ink); }
+.ow-pause-card section { display: flex; flex-direction: column; gap: 12px; padding-top: 8px; }
+.ow-pause-card section .ow-field { margin-top: 0; }
+.ow-val { font-size: 14px; font-weight: 600; color: var(--muted); text-align: right; }
+.ow-quotes { display: flex; flex-wrap: wrap; gap: 8px; }
+.ow-quotes button { border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); border-radius: 99px; padding: 4px 12px 0; height: 32px; font: 600 14px var(--ml); color: var(--text); cursor: pointer; }
+.ow-quotes button.on { border-color: var(--auto); background: rgba(247, 198, 0, 0.14); }
+.ow-note { margin: 0; font-size: 14px; color: var(--muted); }
+.ow-row { display: flex; align-items: center; gap: 12px; }
+.ow-row .primary, .ow-row .ghost, .ow-danger .ghost { border: 0; border-radius: 99px; height: 40px; padding: 4px 16px 0; font: 800 16px var(--ui); cursor: pointer; }
+.ow-danger { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 14px; color: var(--muted); }
+.ow-danger .ghost { color: #ff9a8a; }
+.ow-pause-card .pause-actions .ow-link { flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 4px 24px 0; text-decoration: none; border-radius: 99px; font-size: 17px; font-weight: 800; white-space: nowrap; }
+.ow-pause-card .pause-actions { margin-top: 24px; }
+
+/* ---------- phones: smaller, out of the thumbs' way ---------- */
+html.touch .ow-stats { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + var(--sl, 0px)); width: 184px; padding: 8px 12px; gap: 4px; }
+html.touch .ow-money b { font-size: 20px; }
+html.touch .ow-right { top: 8px; right: calc(64px + var(--sr, 0px)); width: 120px; gap: 4px; }
+html.touch .ow-map { width: 120px; height: 120px; }
+html.touch .ow-hud.bigmap .ow-right { width: 240px; }
+html.touch .ow-hud.bigmap .ow-map { width: 240px; height: 240px; }
+html.touch .ow-clock { height: 24px; padding: 0 8px; }
+html.touch .ow-clock b { font-size: 16px; }
+html.touch .ow-speed { left: auto; right: calc(196px + var(--sr, 0px)); bottom: calc(16px + var(--sb, 0px)); height: 40px; line-height: 40px; padding: 0 12px; }
+html.touch .ow-speed b { font-size: 20px; }
+html.touch .ow-card { bottom: auto; top: calc(8px + env(safe-area-inset-top)); width: min(360px, calc(100vw - 440px)); padding: 12px; }
+/* the alert sits between the steering buttons and the speed, so nothing overlaps */
+html.touch .ow-alert { top: auto; bottom: calc(16px + var(--sb, 0px)); left: calc(200px + var(--sl, 0px)); transform: none; min-width: 0; font-size: 14px; max-width: calc(100vw - 480px - var(--sl, 0px) - var(--sr, 0px)); animation-name: ow-rise; }
+@keyframes ow-rise { from { opacity: 0; transform: translateY(8px); } }
+html.touch .hp-acts button { white-space: nowrap; font-size: 14px; padding: 4px 12px 0; }
+html.touch .ow-speech { top: auto; bottom: 64px; }
+html.touch .ow-hud:has(#ow-pax:not([hidden])) .ow-alert, html.touch .ow-hud:has(#ow-shop:not([hidden])) .ow-alert { bottom: calc(16px + var(--sb, 0px)); }
+
+/* ---------- the city map (M) ---------- */
+.ow-fullmap { position: fixed; inset: 0; z-index: 30; background: #1f2721; animation: ow-fade 0.2s ease; }
+.ow-fullmap canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.fm-side { position: absolute; top: 24px; left: 24px; width: 256px; padding: 16px; border-radius: 16px; display: flex; flex-direction: column; gap: 16px;
+  background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.fm-head { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 8px; }
+.fm-head .ml { font: 800 28px/1 var(--ml); color: var(--auto); }
+.fm-head b { font: 800 14px var(--ui); letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
+.fm-head small { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.fm-legend { display: flex; flex-direction: column; gap: 4px; }
+.fm-legend button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 2px 8px 0; border: 0; border-radius: 8px; background: none; color: var(--text); font: 700 14px var(--ui); text-align: left; cursor: pointer; }
+.fm-legend button:hover { background: rgba(255, 255, 255, 0.06); }
+.fm-legend button i { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px #111511; }
+.fm-legend button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-legend button small { font-size: 12px; color: var(--muted); }
+.fm-legend button.off { color: rgba(246, 243, 234, 0.4); }
+.fm-legend button.off i { background: transparent !important; box-shadow: inset 0 0 0 2px rgba(246, 243, 234, 0.4); }
+.fm-near small { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.fm-near div { display: flex; gap: 4px; }
+.fm-near button, .fm-me { flex: 1; height: 32px; padding: 2px 8px 0; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 99px; background: rgba(255, 255, 255, 0.06); color: var(--text); font: 700 13px var(--ui); cursor: pointer; }
+.fm-near button:hover, .fm-me:hover { border-color: var(--auto); }
+.fm-info { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); width: min(360px, calc(100vw - 32px)); padding: 16px; border-radius: 16px;
+  background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); animation: ow-up 0.25s cubic-bezier(0.2, 1, 0.3, 1); }
+.fm-info small { display: block; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.fm-info b { display: block; font-size: 20px; font-weight: 800; line-height: 1.25; }
+.fm-info p { margin: 4px 0 12px; font-size: 14px; color: var(--muted); }
+.fi-acts { display: flex; gap: 8px; }
+.fi-acts button { flex: 1; height: 40px; border: 0; border-radius: 99px; padding-top: 4px; font: 800 16px var(--ui); cursor: pointer; }
+.fm-x { display: flex; top: 24px; right: 24px; width: 48px; height: 48px; }
+.fm-hints { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 24px; padding: 6px 16px 3px; border-radius: 99px; background: rgba(17, 21, 17, 0.85); font: 600 13px var(--ui); color: rgba(246, 243, 234, 0.75); white-space: nowrap; pointer-events: none; }
+html.touch .fm-hints { display: none; }
+html.touch .fm-side { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + var(--sl, 0px)); width: 200px; padding: 12px; gap: 8px; max-height: calc(100% - 16px); overflow-y: auto; }
+html.touch .fm-head .ml { font-size: 22px; }
+html.touch .fm-legend button { height: 28px; font-size: 13px; }
+html.touch .fm-x { top: 8px; right: calc(8px + var(--sr, 0px)); }
+html.touch .fm-info { bottom: 12px; }
+.fm-osm { position: absolute; right: 24px; bottom: 48px; font-size: 11px; color: rgba(246, 243, 234, 0.7); text-decoration: none; }
+html.touch .ow-hud .ow-osm { display: none; }
+html.touch .fm-osm { right: calc(12px + var(--sr, 0px)); bottom: auto; top: 64px; }
+html.touch .fm-head small { display: none; }
+html.touch .fm-near div { flex-wrap: wrap; }
+html.touch .fm-near button { flex: 1 1 40%; font-size: 12px; height: 28px; }
+html.touch .fm-info { left: auto; right: calc(12px + var(--sr, 0px)); transform: none; width: min(320px, calc(100vw - 240px)); padding: 12px; animation: none; }
+html.touch .fm-info b { font-size: 17px; }
+html.touch .fm-info p { font-size: 12px; margin-bottom: 8px; }
+html.touch .fi-acts button { height: 36px; font-size: 14px; }
+
+/* ---------- road law: limit sign, AI camera ahead, next signal ---------- */
+.ow-law { position: absolute; left: 112px; bottom: 16px; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.ow-limit {
+  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #111;
+  box-shadow: inset 0 0 0 5px #d32f2f, 0 6px 16px rgba(0, 0, 0, 0.35); font: 800 18px 'Baloo Chettan 2', sans-serif; font-variant-numeric: tabular-nums;
+}
+.ow-limit.over { animation: limpulse 0.6s ease-in-out infinite alternate; }
+@keyframes limpulse { to { transform: scale(1.14); box-shadow: inset 0 0 0 5px #d32f2f, 0 0 0 8px rgba(229, 57, 53, 0.35); } }
+.ow-cam, .ow-sig { height: 34px; padding: 0 12px; border-radius: 17px; display: flex; align-items: center; gap: 6px; background: rgba(20, 21, 19, 0.86); color: #fff; font: 700 13px 'Baloo Chettan 2', sans-serif; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3); }
+.ow-cam[hidden], .ow-sig[hidden] { display: none; }
+.ow-cam svg { width: 17px; height: 17px; color: #ff6b5e; }
+.ow-sig i { width: 14px; height: 14px; border-radius: 50%; background: #3ee07a; box-shadow: 0 0 10px currentColor; }
+.ow-sig[data-s='R'] i { background: #ff4a3a; }
+.ow-sig[data-s='Y'] i { background: #ffc23a; }
+.ow-sig b { font-variant-numeric: tabular-nums; }
+.ow-hud .notes { top: 170px; left: 16px; width: 320px; }
+.ow-rules { margin-top: 14px; font-size: 13px; line-height: 1.45; }
+html.touch .ow-law { left: auto; right: calc(196px + var(--sr, 0px)); bottom: calc(64px + var(--sb, 0px)); gap: 6px; }
+html.touch .ow-limit { width: 38px; height: 38px; font-size: 15px; box-shadow: inset 0 0 0 4px #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.35); }
+html.touch .ow-cam, html.touch .ow-sig { height: 28px; padding: 0 9px; font-size: 11px; }
+html.touch .ow-hud .notes { top: calc(138px / 0.72); zoom: 0.72; }

@@ -6,8 +6,8 @@ const WHEELBASE = 1.92;
 const TOP = { road: 16.5, footpath: 9, alley: 10, yard: 8, paddy: 7, grass: 11 };
 
 export class Player {
-  constructor(scene, x, z, heading) {
-    this.m = makePlayerAuto();
+  constructor(scene, x, z, heading, look) {
+    this.m = makePlayerAuto(look);   // look: Open World's own auto (colour, quote, plate, lights); none = the classic one
     scene.add(this.m.root);
     this.pos = new THREE.Vector3(x, 0, z);
     this.heading = heading;

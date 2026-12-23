@@ -10,6 +10,7 @@ import iMoon from 'lucide-static/icons/moon.svg?raw';
 import iCloud from 'lucide-static/icons/cloud.svg?raw';
 import iRain from 'lucide-static/icons/cloud-rain.svg?raw';
 import { formatClock } from './daycycle.js';
+import { notice } from './notice.js';
 import { N, B, HALF, BOUND, KERB as ROAD_HALF, ROAD_NAMES, METRO_LINE, CANAL_ROW, LANDMARKS, ONE_WAY_ROWS, ONE_WAY_COLS, SPEED_LIMIT, gx, blockKind } from './config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +30,8 @@ function dseg(x, str, ghost, right, base, size, on, off, glow) {
   x.shadowColor = glow || 'transparent'; x.shadowBlur = glow ? 9 : 0; x.fillStyle = on; x.fillText(str, right, base);
   x.shadowBlur = 0;
 }
+
+export const PLACE_COL = { chaya: '#2fd36c', pump: '#4fa3d9', workshop: '#c77dff' };
 
 export class Hud {
   constructor(world, camera) {
@@ -131,6 +134,21 @@ export class Hud {
       const st = s.state(Math.abs(Math.sin(player.heading)) > 0.7 ? 'x' : 'z', t);
       x.fillStyle = st === 'R' ? '#ff4a3a' : st === 'Y' ? '#ffc23a' : '#3ee07a';
       x.beginPath(); x.arc(sx, sy, 3, 0, Math.PI * 2); x.fill();
+    }
+    // chaya kadas, pumps and workshops (the same colours as Open World and the town map)
+    for (const p of this.places ?? []) {
+      const [sx, sy] = toScreen(p.x, p.z);
+      if (!inside(sx, sy, 4)) continue;
+      x.fillStyle = PLACE_COL[p.kind]; x.strokeStyle = '#111'; x.lineWidth = 1.5;
+      x.beginPath(); x.arc(sx, sy, p.kind === 'chaya' ? 3.5 : 4.5, 0, Math.PI * 2); x.fill(); x.stroke();
+    }
+    // a white pin for where you're going to help a friend (clamped to the rim when it's off the map)
+    for (const p of this.pins ?? []) {
+      let [sx, sy] = toScreen(p.x, p.z);
+      const dx = sx - C, dy = sy - C, dd = Math.hypot(dx, dy), rim = R - 10;
+      if (dd > rim) { sx = C + (dx / dd) * rim; sy = C + (dy / dd) * rim; }
+      x.fillStyle = p.color; x.strokeStyle = '#111'; x.lineWidth = 2.5;
+      x.beginPath(); x.arc(sx, sy, 7, 0, Math.PI * 2); x.fill(); x.stroke();
     }
     x.fillStyle = 'rgba(255,255,255,.85)';
     for (const c of traffic.cars) {
@@ -443,24 +461,13 @@ export class Hud {
     this.radioT = setTimeout(() => r.classList.remove('open'), 3500);
   }
 
-  toast(kind, title, detail = '', amount = '') {
-    const el = document.createElement('div');
-    el.className = `note ${kind}`;
-    const icon = { camera: ICON.camera, cash: ICON.rupee, warn: ICON.warn, info: ICON.auto }[kind] ?? ICON.auto;
-    const app = { camera: 'Traffic e-Challan · AI camera', cash: 'UPI · Payment received', warn: 'Driving alert', info: 'Hey Auto' }[kind];
-    el.innerHTML = `<span class="ic">${icon}</span><div class="nb"><small>${app}</small><b>${esc(title)}</b>${detail ? `<span>${esc(detail)}</span>` : ''}</div>${amount ? `<span class="amt">${esc(amount)}</span>` : ''}`;
-    $('toasts').prepend(el);
-    while ($('toasts').children.length > 3) $('toasts').lastChild.remove();
-    setTimeout(() => el.classList.add('out'), 4000);
-    setTimeout(() => el.remove(), 4500);
-  }
+  toast(kind, title, detail = '', amount = '') { notice($('toasts'), kind, title, detail, amount); }
 
   say(line, who) {
     const s = $('speech');
     s.querySelector('.who').textContent = who;
     s.querySelector('.ml').textContent = line.ml;
     s.querySelector('.mg').textContent = line.mg;
-    s.querySelector('.en').textContent = line.en;
     s.hidden = false;
     gsap.killTweensOf(s);
     gsap.set(s, { xPercent: -50, x: 0 });
@@ -477,7 +484,7 @@ export class Hud {
     el.innerHTML = `<div class="te-k">Trip complete</div><div class="te-dest">${esc(e.dest)}</div>
       <div class="te-fare">₹<span id="te-n">0</span></div><div class="te-tip" id="te-tip"></div>
       <div class="te-stars">${'<i>★</i>'.repeat(5)}</div>
-      <div class="te-line"><div class="ml">${esc(e.line.ml)}</div><div class="mg">${esc(e.line.mg)}</div><div class="en">${esc(e.line.en)}</div></div>`;
+      <div class="te-line"><div class="ml">${esc(e.line.ml)}</div><div class="mg">${esc(e.line.mg)}</div></div>`;
     el.hidden = false;
     gsap.killTweensOf(el);
     gsap.set(el, { xPercent: -50, x: 0 });
@@ -504,7 +511,7 @@ export class Hud {
     if (this.bubbles.length >= 4) this.removeBubble(this.bubbles[0]);
     const el = document.createElement('div');
     el.className = `bub ${kind}`;
-    el.innerHTML = `<small>${esc(who)}</small><b>${esc(line.ml)}</b><span class="mg">${esc(line.mg)}</span><span class="en">${esc(line.en)}</span>`;
+    el.innerHTML = `<small>${esc(who)}</small><b>${esc(line.ml)}</b><span class="mg">${esc(line.mg)}</span>`;
     $('bubbles').appendChild(el);
     this.bubbles.push({ el, target, height, t: life });
   }

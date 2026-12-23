@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Hey Auto · Open World — ഹേ ഓട്ടോ</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>🛺</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+Chettan+2:wght@500;600;700;800&family=Anek+Malayalam:wght@400;500;600;700;800&family=Manjari:wght@400;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+  <link rel="stylesheet" href="/src/ow/ow.css" />
+</head>
+<body class="ow">
+  <canvas id="game"></canvas>
+
+  <!-- ===== Driving HUD: energy, petrol, money, small map, horn ===== -->
+  <div id="hud" class="ow-hud" hidden data-lang="all">
+    <div id="flash"></div>
+    <div id="bubbles"></div>
+
+    <div class="ow-stats">
+      <div class="ow-money"><small>Money</small><b id="ow-money">₹200</b></div>
+      <div class="ow-meter" id="ow-energy" data-k="energy">
+        <i class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/></svg></i>
+        <div class="bar"><i></i><u></u></div><span class="pct"></span>
+      </div>
+      <div class="ow-meter" id="ow-petrol" data-k="petrol">
+        <i class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12M6 8h6"/><path d="M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg></i>
+        <div class="bar"><i></i><u></u></div><span class="pct"></span>
+      </div>
+      <div class="ow-warn" id="ow-warn"></div>
+    </div>
+
+    <div class="ow-alert" id="ow-alert" hidden role="status" aria-live="polite"><i class="dot"></i><span></span></div>
+    <div class="speech hud-g ow-speech" id="speech" hidden><div class="who"></div><div class="ml"></div><div class="mg"></div></div>
+
+    <div class="ow-right">
+      <div class="ow-clock"><b id="ow-clock">07:30</b><small id="ow-ap">AM</small><span id="ow-wx"></span></div>
+      <div class="ow-map"><canvas id="minimap" width="352" height="352"></canvas><button class="ow-map-x" id="ow-map-big" aria-label="Open the city map"></button><span class="ow-map-key" aria-hidden="true"><kbd>M</kbd> Map</span></div>
+      <button class="ow-wp" id="ow-wp" hidden><span class="wp-dot"></span><span id="wp-text"></span><span class="wp-x" aria-label="Remove route">×</span></button>
+      <div class="ow-road" id="ow-road"></div>
+      <a class="ow-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+    </div>
+
+    <div class="ow-speed"><b id="ow-kmh">0</b><small>km/h</small></div>
+    <!-- the road you're on: its speed limit, an AI camera ahead, the next signal -->
+    <div class="ow-law" id="ow-law">
+      <span class="ow-limit" id="ow-limit" title="Speed limit">50</span>
+      <span class="ow-cam" id="ow-cam" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg>AI camera</span>
+      <span class="ow-sig" id="ow-sig" hidden><i></i><b></b></span>
+    </div>
+    <div class="notes" id="toasts"></div>
+
+    <!-- passenger card: who, what they need, the fare, any countdown -->
+    <div class="ow-card ow-pax" id="ow-pax" hidden>
+      <div class="pc-top"><span class="pc-av" id="pc-av"></span><div><small id="pc-k">Ride request</small><b id="pc-name"></b></div><span class="pc-fare" id="pc-fare"></span></div>
+      <div class="pc-line" id="pc-line"></div>
+      <div class="pc-meta" id="pc-meta"></div>
+      <div class="pc-acts" id="pc-acts"><button class="primary" id="pc-yes">Accept <kbd>E</kbd></button><button class="ghost" id="pc-no">Skip <kbd>X</kbd></button></div>
+    </div>
+
+    <!-- chaya kada / pump / workshop: price, what you get, one main button -->
+    <div class="ow-card ow-shop" id="ow-shop" hidden>
+      <div class="sh-top"><span class="sh-ic" id="sh-ic"></span><div><small id="sh-kind"></small><b id="sh-name"></b></div></div>
+      <div class="sh-what" id="sh-what"></div>
+      <div class="sh-prog" id="sh-prog" hidden><i></i></div>
+      <button class="primary sh-buy" id="sh-buy"></button>
+      <p class="sh-note" id="sh-note"></p>
+    </div>
+
+    <!-- help call: choose pump or workshop, then see the helper coming -->
+    <div class="ow-card ow-help" id="ow-help" hidden>
+      <b id="hp-title">Auto stopped</b>
+      <p id="hp-text"></p>
+      <div class="hp-acts" id="hp-acts"><button class="primary" data-help="pump">Tow to a pump</button><button class="ghost" data-help="workshop">Tow to a workshop</button></div>
+    </div>
+
+    <div class="ow-dim" id="ow-dim" hidden><div><b>Take a break</b><span class="ml">ഒരു ചായ കുടിക്കാം</span><small>Energy is low. A chaya kada is marked on your map.</small></div></div>
+    <div class="ow-banner" id="ow-banner" hidden></div>
+    <div class="ow-rainglass" id="ow-rainglass"></div>
+
+    <div id="touch">
+      <div class="t-acts">
+        <button class="t-btn" data-act="pause" aria-label="Pause and settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></button>
+      </div>
+      <button class="t-horn" data-act="horn" aria-label="Horn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l6 4V5L8 9z"/><path d="M17 9a4 4 0 0 1 0 6"/></svg><span>HORN</span></button>
+      <div class="t-steer">
+        <button data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+      <div class="t-pedals">
+        <button class="t-brake" data-k="down" aria-label="Brake and reverse"><i></i><span>BRAKE</span></button>
+        <button class="t-gas" data-k="up" aria-label="Accelerate"><i></i><span>GAS</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Loading ===== -->
+  <div id="ow-fullmap" class="ow-fullmap" hidden>
+    <canvas id="fm-canvas"></canvas>
+    <aside class="fm-side">
+      <div class="fm-head"><span class="ml">കൊച്ചി</span><b>Kochi</b><small>Kaloor to MG Road</small></div>
+      <div class="fm-legend" id="fm-legend"></div>
+      <div class="fm-near">
+        <small>Route to the nearest</small>
+        <div><button data-near="pump">Pump</button><button data-near="chaya">Chaya</button><button data-near="workshop">Workshop</button></div>
+      </div>
+      <button class="fm-me" id="fm-me">Centre on me</button>
+    </aside>
+    <div class="fm-info" id="fm-info" hidden>
+      <small id="fi-kind"></small><b id="fi-name"></b><p id="fi-meta"></p>
+      <div class="fi-acts"><button class="primary" id="fi-route">Set route</button></div>
+    </div>
+    <button class="x-close fm-x" id="fm-x" aria-label="Close the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <a class="fm-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+    <div class="fm-hints"><span>Drag to move</span><span>Scroll to zoom</span><span>Click a place for a route</span><span><kbd>M</kbd> <kbd>Esc</kbd> close</span></div>
+  </div>
+
+  <div id="ow-loading" class="overlay">
+    <div class="card ow-small">
+      <div class="logo"><span class="ml">കൊച്ചി</span><span class="en">Open World</span></div>
+      <p class="tag" id="ld-text">Loading the real Kochi map…</p>
+      <div class="ow-loadbar"><i id="ld-bar"></i></div>
+      <p class="ow-fine">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL</p>
+    </div>
+  </div>
+
+  <!-- ===== First setup: name, home stand, auto colour — one screen ===== -->
+  <div id="ow-setup" class="overlay" hidden>
+    <div class="card ow-setup-card">
+      <div class="logo"><span class="ml">പുതിയ ഓട്ടോ</span><span class="en">Your auto</span></div>
+      <p class="tag">Kaloor to MG Road, on the real map. Pick a name, your home stand and your auto’s colour.</p>
+      <label class="ow-field"><span>Your name</span><input id="su-name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="e.g. Rajan" /></label>
+      <p class="ow-err" id="su-err" hidden></p>
+      <div class="ow-field"><span>Home stand <small>You can change it once every 7 days</small></span><div class="ow-stands" id="su-stands" role="radiogroup"></div></div>
+      <div class="ow-field"><span>Colour</span><div class="ow-swatches" id="su-colors" role="radiogroup"></div></div>
+      <button id="su-go" class="primary ow-go">Enter Kochi</button>
+      <p class="ow-fine" id="su-store">Progress is saved in this browser. You can copy a save code from Settings to keep it safe.</p>
+    </div>
+  </div>
+
+  <!-- ===== Returning driver ===== -->
+  <div id="ow-welcome" class="overlay" hidden>
+    <div class="card ow-small">
+      <a class="ow-back" href="./">← Main menu</a>
+      <div class="logo"><span class="ml">വീണ്ടും സ്വാഗതം</span><span class="en" id="wc-name">Welcome back</span></div>
+      <div class="ow-sum" id="wc-sum"></div>
+      <button id="wc-go" class="primary ow-go">Enter Kochi</button>
+      <p class="ow-fine">Starts at your home stand · <span id="wc-stand"></span></p>
+    </div>
+  </div>
+
+  <!-- ===== Pause: my auto, settings, save ===== -->
+  <div id="ow-pause" class="overlay" hidden>
+    <div class="card ow-pause-card">
+      <button class="x-close" id="ps-x" aria-label="Close and keep driving"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <div class="logo"><span class="ml">ഹേ ഓട്ടോ</span><span class="en">Open World</span></div>
+      <p class="tag small">The city keeps running while you’re here. Your auto is parked.</p>
+      <div class="ow-tabs" role="tablist"><button data-tab="auto" class="on">My auto</button><button data-tab="settings">Settings</button><button data-tab="save">Save</button><button data-tab="controls">Controls</button></div>
+
+      <section data-pane="auto">
+        <div class="set"><span>Colour</span><div class="ow-swatches" id="ps-colors"></div></div>
+        <label class="ow-field"><span>Name board (front)</span><input id="ps-board" maxlength="14" autocomplete="off" placeholder="e.g. അമ്മ" /></label>
+        <div class="ow-field"><span>Quote on the back</span><div class="ow-quotes" id="ps-quotes"></div><input id="ps-quote" maxlength="28" autocomplete="off" placeholder="Or write your own" /></div>
+        <div class="set"><span>LED lights</span><div class="seg" id="ps-lights"></div></div>
+        <div class="set"><span>Horn</span><div class="seg" id="ps-horns"></div></div>
+        <p class="ow-err" id="ps-err" hidden></p>
+        <div class="set"><span>Home stand</span><span class="ow-val" id="ps-stand"></span></div>
+      </section>
+
+      <section data-pane="settings" hidden>
+        <div class="set"><span>Dialogue</span><div class="seg" data-ow="lang"><button data-v="ml">മലയാളം</button><button data-v="mlmg">+ Manglish</button><button data-v="all">+ English</button></div></div>
+        <div class="set"><span>When tired</span><div class="seg" data-ow="dim"><button data-v="dim">Dim the screen</button><button data-v="banner">Show a banner</button></div></div>
+        <div class="set"><span>Graphics</span><div class="seg" data-ow="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button></div></div>
+        <div class="set"><span>Voice chat</span><span class="ow-val">Off · comes with the shared city</span></div>
+        <div class="set"><span>Sound</span><div class="seg" data-ow="mute"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+      </section>
+
+      <section data-pane="save" hidden>
+        <p class="ow-note" id="sv-where">Your progress is saved in this browser only. Clearing browser data deletes it, so keep a save code somewhere safe.</p>
+        <div class="ow-row"><button class="primary" id="sv-copy">Copy my save code</button></div>
+        <label class="ow-field"><span>Restore from a save code</span><textarea id="sv-code" rows="2" spellcheck="false" placeholder="Paste a code that starts with HA1."></textarea></label>
+        <div class="ow-row"><button class="ghost" id="sv-load">Restore</button><span class="ow-val" id="sv-msg"></span></div>
+        <div class="ow-danger"><span>Delete my Open World data from this browser</span><button class="ghost" id="sv-wipe">Delete</button></div>
+      </section>
+
+      <section data-pane="controls" hidden>
+        <div class="help-grid">
+          <span><kbd>W</kbd><kbd>S</kbd></span><span>Throttle · brake / reverse</span>
+          <span><kbd>A</kbd><kbd>D</kbd></span><span>Steer</span>
+          <span><kbd>Space</kbd></span><span>Hand brake</span>
+          <span><kbd>H</kbd></span><span>Horn</span>
+          <span><kbd>E</kbd> <kbd>X</kbd></span><span>Accept · skip a ride request</span>
+          <span><kbd>F</kbd></span><span>Buy at the chaya kada, pump or workshop</span>
+          <span><kbd>C</kbd></span><span>Camera</span>
+          <span><kbd>Q</kbd></span><span>Radio · hold to switch off</span>
+          <span><kbd>M</kbd></span><span>City map: pumps, workshops, chaya kadas, stands · set a route</span>
+          <span><kbd>R</kbd> hold</span><span>Stuck? Back on the road</span>
+          <span><kbd>Esc</kbd></span><span>This menu</span>
+        </div>
+        <p class="ow-note ow-rules"><b>Road rules.</b> Keep left, stop at red signals, respect one-ways. The limit is 50 km/h on main roads and 30 km/h on lanes (the sign by your speed). AI cameras (orange on the city map) fine you on the spot. Police jeeps see everything else: pull over for the challan, or run and pay ₹300 more if they catch you.</p>
+      </section>
+
+      <div class="pause-actions"><button class="primary" id="ps-resume">Back on the road</button><button class="ghost" id="ps-unstick" title="Puts your auto back on the nearest road">Unstick auto</button><a class="ghost ow-link" href="./">Main menu</a></div>
+    </div>
+  </div>
+
+  <div id="rotate" class="overlay">
+    <div class="card rotate-card">
+      <div class="r-phone" aria-hidden="true"><i></i></div>
+      <h1 class="m-ml">ചേട്ടാ, ഫോൺ ഒന്ന് ചെരിച്ച് പിടിക്ക്!</h1>
+      <p class="m-en">Turn your phone sideways, chetta. An auto doesn't drive standing up.</p>
+    </div>
+  </div>
+
+  <script type="module">
+    // Phones and tablets get touch controls (html.touch), the same as the other modes.
+    const ua = navigator.userAgent;
+    const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
+    const iPadOS = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+    if (/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle/i.test(ua) || iPadOS || touchOnly) {
+      document.documentElement.classList.add('touch');
+      document.querySelector('meta[name=viewport]').content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+    }
+    import('./src/ow/main.js');
+  </script>
+</body>
+</html>

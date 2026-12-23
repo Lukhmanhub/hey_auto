@@ -35,7 +35,7 @@ export default defineConfig({
   plugins: [devApi],
   build: {
     target: 'es2022', chunkSizeWarningLimit: 1200,
-    rollupOptions: { input: { main: resolve(import.meta.dirname, 'index.html'), analytics: resolve(import.meta.dirname, 'analytics.html') } },
+    rollupOptions: { input: { main: resolve(import.meta.dirname, 'index.html'), openworld: resolve(import.meta.dirname, 'openworld.html'), analytics: resolve(import.meta.dirname, 'analytics.html') } },
   },
   server: { port: 5180 },
 });

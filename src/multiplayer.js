@@ -300,7 +300,7 @@ export class Multiplayer {
     if (this.sendT <= 0 && this.started) {
       this.sendT = 1 / 8;
       const r2 = (v) => Math.round(v * 100) / 100;
-      this.send({ t: 's', x: r2(player.pos.x), z: r2(player.pos.z), h: r2(player.heading), v: r2(player.speed), p: stats.riding ? 1 : 0, n: stats.net, r: stats.rides, k: this.talking ? 1 : 0 });
+      this.send({ t: 's', x: r2(player.pos.x), z: r2(player.pos.z), h: r2(player.heading), v: r2(player.speed), p: stats.riding ? 1 : 0, n: stats.net, r: stats.rides, k: this.talking ? 1 : 0, ...stats.tow });
     }
     const now = performance.now();
     let bump = null;

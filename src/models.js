@@ -139,12 +139,14 @@ export function busDecals(name, cols, gov) {
 export const randomPlate = (r = Math.random) => `KL ${String(1 + Math.floor(r() * 70)).padStart(2, '0')} ${String.fromCharCode(65 + Math.floor(r() * 26))}${String.fromCharCode(65 + Math.floor(r() * 26))} ${1000 + Math.floor(r() * 9000)}`;
 
 // Player auto: separate meshes so we can spin wheels, steer, and see through the windscreen.
-export function makePlayerAuto() {
+// opt (Open World's own auto): body / trim colours, the back-canopy quote, the plate, and an LED strip colour.
+// Called with no options it builds exactly the auto Normal and Multiplayer have always had.
+export function makePlayerAuto(opt = {}) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
   const b = new Bucket();
-  autoBody(b, '#f4c20d', '#151515', false);
+  autoBody(b, opt.body ?? '#f4c20d', opt.trim ?? '#151515', false);
   // nameplate "ഓട്ടം" painted on the visor would be nice; keep the geometry simple
   const bodyMesh = b.mesh(vcMat);
   body.add(bodyMesh);
@@ -163,7 +165,14 @@ export function makePlayerAuto() {
   const rl = mkWheel(-0.62, -0.72), rr = mkWheel(0.62, -0.72);
   root.add(frontPivot, rl, rr);
 
-  body.add(autoBackDecals('ചുംബിക്കല്ലേ മുത്തേ, വാടകക്ക് ആണ്', 'KL 07 AU 4321'));
+  body.add(autoBackDecals(opt.quote ?? 'ചുംബിക്കല്ലേ മുത്തേ, വാടകക്ക് ആണ്', opt.plate ?? 'KL 07 AU 4321'));
+  // a strip of LEDs along the canopy edge, as every proud Kochi auto has
+  let led = null;
+  if (opt.led) {
+    led = new THREE.MeshStandardMaterial({ color: '#111', emissive: opt.led, emissiveIntensity: 1.6 });
+    for (const sx of [-0.73, 0.73]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 2.3), led); m.position.set(sx, 1.99, -0.12); body.add(m); }
+    const f = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.03, 0.03), led); f.position.set(0, 1.9, 1.17); body.add(f);
+  }
   // the driver's own touches: dashboard deity, rosary from the mirror, rolled side curtains, stickers
   const extra = new Bucket();
   extra.add(Cyl(0.05, 0.06, 0.04, 10), '#c99a2e', 0.32, 1.33, 0.93);
@@ -207,7 +216,7 @@ export function makePlayerAuto() {
   headlight.target.position.set(0, 0, 12);
   body.add(headlight, headlight.target);
 
-  return { root, body, frontPivot, wheels: [fw, rl, rr], driver, glass, headlight, indicators, seat: new THREE.Vector3(0.22, 0.2, -0.66), seatY: 0.62 };
+  return { root, body, frontPivot, wheels: [fw, rl, rr], driver, glass, headlight, indicators, led, seat: new THREE.Vector3(0.22, 0.2, -0.66), seatY: 0.62 };
 }
 
 // ---------- Other vehicles ----------
@@ -706,4 +715,43 @@ export function benzGeometry() {
     for (const sx of [-0.88, 0.88]) for (const sz of [-1.48, 1.48]) sportWheel(b, sx, 0.35, sz, 0.35, 0.24, '#b8bcc0', null);
     return b.merge();
   });
+}
+
+// Police patrol jeep: white body, a blue band, POLICE boards front, back and sides, and a red-blue light
+// bar on the roof. The light bar is a separate mesh with its own two materials, so each jeep can flash
+// on its own (only the one pulling you over does).
+export function policeGeometry() {
+  return cached('police', () => {
+    const b = new Bucket();
+    b.box(1.7, 0.78, 3.9, '#f4f4f2', 0, 0.86, 0);                  // body
+    b.box(1.6, 0.62, 2.3, '#f4f4f2', 0, 1.56, -0.45);              // cabin
+    b.box(1.72, 0.2, 3.92, '#1f3c88', 0, 0.82, 0);                 // blue band
+    b.box(1.48, 0.48, 0.05, '#24323d', 0, 1.56, 0.71, -0.25, 0, 0);
+    b.box(1.48, 0.44, 0.05, '#24323d', 0, 1.56, -1.61);
+    for (const sx of [-0.81, 0.81]) b.box(0.03, 0.42, 2.0, '#24323d', sx, 1.6, -0.45);
+    b.box(1.74, 0.2, 0.14, '#2b2b2b', 0, 0.5, 1.97); b.box(1.74, 0.2, 0.14, '#2b2b2b', 0, 0.5, -1.97);
+    for (const sx of [-0.58, 0.58]) { b.box(0.32, 0.14, 0.05, '#fff7dc', sx, 0.98, 1.96); b.box(0.28, 0.14, 0.05, '#b3121a', sx, 1.0, -1.96); }
+    b.box(1.1, 0.08, 0.3, '#222', 0, 1.9, -0.2);                   // light bar base
+    for (const sx of [-0.8, 0.8]) for (const sz of [-1.25, 1.25]) wheel(b, sx, 0.38, sz, 0.38, 0.26);
+    return b.merge();
+  });
+}
+export function policeExtras() {
+  const g = new THREE.Group();
+  const red = new THREE.MeshStandardMaterial({ color: '#5a0d0d', emissive: '#ff1a1a', emissiveIntensity: 0 });
+  const blue = new THREE.MeshStandardMaterial({ color: '#0d1d5a', emissive: '#2a5cff', emissiveIntensity: 0 });
+  const L = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.24), red); L.position.set(-0.27, 2.02, -0.2);
+  const R = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.24), blue); R.position.set(0.27, 2.02, -0.2);
+  g.add(L, R);
+  const word = decal('police-word', (x, w, h) => {
+    x.fillStyle = '#1f3c88'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = `800 ${h * 0.5}px "Baloo Chettan 2", sans-serif`; x.fillText('POLICE', w * 0.5, h * 0.36, w - 20);
+    x.font = `700 ${h * 0.34}px "Anek Malayalam", sans-serif`; x.fillText('പോലീസ്', w * 0.5, h * 0.78, w - 20);
+  }, 384, 128);
+  const add = (w, h, x, y, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), word); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); };
+  add(0.9, 0.3, 0, 1.25, 1.985, 0); add(0.9, 0.3, 0, 1.3, -1.985, Math.PI);
+  add(1.2, 0.4, 0.855, 1.05, 0.5, Math.PI / 2); add(1.2, 0.4, -0.855, 1.05, 0.5, -Math.PI / 2);
+  g.userData.bar = { red, blue };
+  return g;
 }

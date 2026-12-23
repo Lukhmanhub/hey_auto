@@ -1,0 +1,18 @@
+[out:json][timeout:180];
+(
+  way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"](9.965,76.282,9.991,76.306);
+  way["building"](9.965,76.282,9.991,76.306);
+  way["natural"="water"](9.965,76.282,9.991,76.306);
+  relation["natural"="water"](9.965,76.282,9.991,76.306);
+  way["waterway"](9.965,76.282,9.991,76.306);
+  way["leisure"~"park|pitch|garden|playground|stadium"](9.965,76.282,9.991,76.306);
+  way["railway"](9.965,76.282,9.991,76.306);
+  node["highway"~"traffic_signals|bus_stop"](9.965,76.282,9.991,76.306);
+  node["shop"](9.965,76.282,9.991,76.306);
+  node["amenity"](9.965,76.282,9.991,76.306);
+  way["amenity"~"fuel|hospital|place_of_worship|cinema|bus_station|college|school|marketplace"](9.965,76.282,9.991,76.306);
+  way["shop"~"mall|car_repair"](9.965,76.282,9.991,76.306);
+  node["railway"="station"](9.965,76.282,9.991,76.306);
+  node["public_transport"="station"](9.965,76.282,9.991,76.306);
+);
+out body; >; out skel qt;

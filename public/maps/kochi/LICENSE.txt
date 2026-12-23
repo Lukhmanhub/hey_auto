@@ -1,0 +1,12 @@
+Kochi map data (kochi.json)
+
+Map data © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+kochi.json is a Produced Work / derivative database made from OpenStreetMap data
+(Kaloor to MG Road, Ernakulam) by scripts/build-kochi-map.mjs: roads, buildings, water,
+parks and places were simplified and projected to metres. Some filler houses, petrol pumps,
+chaya kadas and workshops were added by the script to fill gaps; they are not real places.
+
+This data is kept separate from the game's code, which has its own licence.

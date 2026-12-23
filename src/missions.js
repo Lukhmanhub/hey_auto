@@ -243,6 +243,23 @@ export class Missions {
     }
   }
 
+  // the auto has broken down with someone in the back: they get out and find another auto, no fare
+  abandon() {
+    if (this.state !== 'riding' || !this.pax) return false;
+    const pl = this.player, p = this.pax;
+    pl.m.body.remove(p.group);
+    const side = new THREE.Vector3(Math.cos(pl.heading), 0, -Math.sin(pl.heading)), f = pl.forward();
+    p.group.position.set(pl.pos.x + side.x * 1.3, 0.16, pl.pos.z + side.z * 1.3);
+    p.group.rotation.set(0, Math.atan2(-f.x, -f.z), 0);
+    p.legL.rotation.x = p.legR.rotation.x = 0;
+    this.scene.add(p.group);
+    this.walkers.push({ p, t: 6, fx: -f.x, fz: -f.z });
+    this.pax = null; this.dest = null; this.route = null;
+    this.setMarker(null);
+    this.state = 'cooldown'; this.timer = 4;
+    return true;
+  }
+
   dropOff() {
     const pl = this.player;
     const fare = this.fare;

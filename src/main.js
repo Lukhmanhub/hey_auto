@@ -12,13 +12,20 @@ import { Traffic } from './traffic.js';
 import { Pedestrians } from './pedestrians.js';
 import { Missions } from './missions.js';
 import { Rules } from './rules.js';
+import { Police } from './police.js';
+import { N as GN, B as GB, HALF as GHALF, LANE as GLANE, ONE_WAY_ROWS, ONE_WAY_COLS, LANDMARKS, BOUND } from './config.js';
 import { Sound } from './audio.js';
-import { Hud } from './hud.js';
+import { Hud, PLACE_COL } from './hud.js';
 import { TOUCH, touch, initTouch, releaseTouch, goFullscreen } from './touch.js';
 import * as stats from './analytics.js';
 import { Multiplayer, HEAR, micHelp } from './multiplayer.js';
 import { initLobby } from './lobby.js';
+import { Care, PARTS, TUNE } from './ow/care.js';
+import { Help } from './ow/help.js';
+import { TownServices, townRoads } from './services.js';
+import { StandTow, ASK } from './tow.js';
 import { viewSize } from './view.js';
+import './title.js';
 import { pick, RICH_VICTIM, DRIVER_HIT, HONK, PED_HIT, PED_HIT_FOOTPATH, BYSTANDER, NEAR_MISS, ARGUMENT, FISH_CALL, ANNOUNCE, HUMP, DAY_INTRO } from './dialogues.js';
 
 const canvas = document.getElementById('game');
@@ -114,7 +121,7 @@ const camera = new THREE.PerspectiveCamera(62, viewSize()[0] / viewSize()[1], 0.
 // ---------- Sky, fog, light ----------
 // warm, humid haze by day; grey-green murk in the monsoon
 // dry season: a dusty, sun-bleached haze that softens everything past a few dozen metres
-const CLEAR = { top: new THREE.Color('#7fa6c6'), horizon: new THREE.Color('#d9c8a8'), sun: 2.9, hemi: 0.5, fogNear: 12, fogFar: 520, exposure: 1.0, env: 0.75 };
+const CLEAR = { top: new THREE.Color('#6aaae4'), horizon: new THREE.Color('#cde2f2'), sun: 3.0, hemi: 0.45, fogNear: 70, fogFar: 680, exposure: 1.0, env: 0.4 };   // light fog, the colour of the horizon
 const RAIN = { top: new THREE.Color('#5a6366'), horizon: new THREE.Color('#9aa39d'), sun: 0.45, hemi: 0.5, fogNear: 25, fogFar: 300, exposure: 0.92, env: 1.0 };
 const skyU = { top: { value: CLEAR.top.clone() }, horizon: { value: CLEAR.horizon.clone() }, sunDir: { value: new THREE.Vector3(0.45, 0.62, 0.35).normalize() }, sunAmt: { value: 1 }, sunCol: { value: new THREE.Color('#ffe6bf') }, sunLow: { value: 0 }, uNight: { value: 0 }, moonDir: { value: new THREE.Vector3(-0.4, 0.7, -0.3).normalize() } };
 const sky = new THREE.Mesh(
@@ -243,6 +250,13 @@ const traffic = new Traffic(scene, world, player.pos);
 { const l = vehicleLights({ type: 'auto', halfLen: 1.46 }, { pool: false }); l.position.z = -0.04; player.m.body.add(l); }
 const peds = new Pedestrians(scene);
 const missions = new Missions(scene, world, player);
+// the same auto as Open World: energy, petrol and wear, chaya kadas, pumps, workshops, and a tow when it stops
+const services = new TownServices(scene, world);
+const car = { energy: 100, petrol: 100, damage: { brakes: 0, engine: 0, wiper: 0, tyres: 0 }, stats: { chaya: 0 } };
+const care = new Care({ data: car }, services);
+const help = new Help(scene, { places: services.places, nearestRoad: townRoads.nearestRoad }, townRoads, player);
+// what you can spend: today's takings before the rent (the rent is already paid), down to the credit line
+const money = { get value() { return missions.cash + missions.rent; }, set value(v) { missions.cash = Math.round(v - missions.rent); } };
 // dust everywhere: on walls, wheels, signboards and posters (rain washes it down)
 {
   const { gx: G } = await import('./config.js');
@@ -251,14 +265,34 @@ const missions = new Missions(scene, world, player);
 }
 const sound = new Sound();
 const hud = new Hud(world, camera);
+hud.places = services.places;
 const mp = new Multiplayer(scene);
+// on a stand, the other drivers are asked to tow you before a town driver is called
+const standTow = new StandTow(scene, mp, player, help);
 const GOAL = 800;   // daily net target, after the auto's rent
 let goalHit = false;
+// Kerala Police patrol jeeps drive in the traffic; a rule broken in front of one becomes a chase
+const SOLID = new Set(['building', 'wall']);
+const police = new Police({
+  sound,
+  los: (ax, az, bx, bz) => {
+    const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 3);
+    for (let k = 1; k < n; k++) if (world.colliders.inside(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, SOLID)) return false;
+    return true;
+  },
+  release: (c) => traffic.rejoin(c),
+  say: (line, who) => hud.say(line, who),
+  cars: () => traffic.cars.filter((c) => c.police),
+});
 const rules = new Rules(world, (v) => {
-  missions.onViolation(v);
-  stats.track('fine', { k: v.type, amt: v.fine });
+  // a patrol saw it: they collect on the spot instead of the camera
+  const cop = police.witness(v, player);
+  missions.onViolation(cop ? { ...v, fine: 0 } : v);
+  stats.track('fine', { k: v.type, amt: cop ? 0 : v.fine, cop: cop ? 1 : 0 });
   const pax = missions.state === 'riding' ? `−${v.hit}★ trip rating` : '';
-  if (v.camera) {
+  if (cop) {
+    hud.toast('police', v.title, ['Police saw that', pax].filter(Boolean).join(' · '));
+  } else if (v.camera) {
     hud.toast('camera', v.title, [v.detail, pax].filter(Boolean).join(' · ') || 'Fine added to your account', `₹${v.fine}`);
     sound.camera();
   } else hud.toast('warn', v.title, pax);
@@ -288,6 +322,7 @@ const actions = {
 };
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;   // typing a name, code or chat line
+  if (mapOpen) { if (e.code === 'KeyM' || e.code === 'Escape' || e.code === 'KeyP') townMap(false); e.preventDefault(); return; }
   if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); }
   if (!running || e.repeat) return;
   if (e.code === 'KeyH') actions.horn(true);
@@ -298,11 +333,13 @@ window.addEventListener('keydown', (e) => {
     r.setLevel(clamp(r.level + (e.code === 'BracketRight' ? 0.08 : -0.08), 0, 0.9));
     hud.toast('info', `Radio volume ${Math.round((r.level / 0.9) * 10)}`);
   }
-  if (e.code === 'KeyR') actions.rain();
+  if (e.code === 'KeyR') unstickT = performance.now();
+  if (e.code === 'KeyF') document.getElementById('sh-buy').click();
+  if (e.code === 'KeyG' && !document.getElementById('towoffer').hidden) document.getElementById(standTow.give ? 'to-stop' : 'to-yes').click();
   if (e.code === 'KeyT') skipHour();
   if (mp.active && e.code === 'KeyV') mp.talk(true);
   if (mp.active && (e.code === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); openChat(true); }
-  if (e.code === 'KeyM') { muted = !muted; sound.setMuted(muted); hud.toast('info', muted ? 'Sound off' : 'Sound on'); }
+  if (e.code === 'KeyM') townMap(true);
   if (e.code === 'Slash' || e.code === 'F1') { e.preventDefault(); showHelp(document.getElementById('help').hidden); }
   if (e.code === 'KeyP' || e.code === 'Escape') {
     if (!document.getElementById('help').hidden) showHelp(false);
@@ -314,6 +351,7 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'KeyH') actions.horn(false);
   if (e.code === 'KeyV') mp.talk(false);
   if (e.code === 'KeyQ') radioRelease(true);
+  if (e.code === 'KeyR') unstickT = 0;
 });
 // Q: tap for the next station; hold it while the chip fills up to switch the radio off (or back on)
 const RADIO_HOLD = 800;
@@ -417,7 +455,6 @@ let wetness = DAMP;
 
 // Phones have no Q / [ ] / R / T / M keys, so the pause menu carries the radio and town controls.
 function syncPauseExtras() {
-  if (!TOUCH) return;
   const info = sound.radio?.info;
   document.getElementById('p-station').textContent = info ? `${info.freq} · ${info.name}` : 'Off';
   document.getElementById('p-vol').textContent = sound.radio ? Math.round((sound.radio.level / 0.9) * 10) : 5;
@@ -439,10 +476,364 @@ document.querySelectorAll('[data-more]').forEach((b) => b.addEventListener('clic
   if (v === 'rain') toggleRain(true);
   if (v === 'hour') { skipHour(true); const c = formatClock(gameHour); b.textContent = `${c.text} ${c.ap}`; setTimeout(() => { b.textContent = '+1 hour'; }, 1200); }
   if (v === 'mute') { muted = !muted; sound.setMuted(muted); }
+  if (v === 'unstick') { setPaused(false); unstick(); return; }
   syncPauseExtras();
 }));
-// tap the minimap to see more of the town
-if (TOUCH) document.querySelector('#hud .map').addEventListener('click', (e) => e.currentTarget.classList.toggle('big'));
+// tap the minimap for the town map, as M does
+document.querySelector('#hud .map').addEventListener('click', () => { if (running && !paused) townMap(true); });
+document.querySelector('#hud .map').style.cursor = 'pointer';
+
+// ---------- Police: what the chase means for your money ----------
+function policeEvents() {
+  for (const e of police.events.splice(0)) {
+    if (e.type === 'start') { haptic(0.2, 120); stats.track('police', { k: 'start', v: e.items[0]?.type }); }
+    if (e.type === 'evading') hud.toast('warn', 'You didn’t stop for the police', `₹300 more if they catch you`);
+    if (e.type === 'escaped') { hud.toast('warn', 'You lost the police', 'Patrols know your auto for the next 2 minutes'); stats.track('police', { k: 'escaped' }); }
+    if (e.type === 'booked') {
+      const what = e.items.map((i) => i.title).join(' · ');
+      if (e.warning) hud.toast('police', 'Let off with a warning', what);
+      else {
+        missions.cash -= e.total; missions.fines += e.total;
+        hud.toast('police', `Police challan · ₹${e.total}`, what, `₹${e.total}`);
+        sound.camera();
+      }
+      stats.track('police', { k: 'booked', amt: e.total, n: e.items.length });
+    }
+  }
+}
+
+// ---------- Stuck? Hold R (or the pause menu) to put the auto back on the nearest road ----------
+let unstickT = 0;
+function unstick() {
+  if (help.active || standTow.towed) return;
+  if (police.active) { hud.toast('warn', 'Not during a police stop'); return; }
+  const { x, z } = player.pos;
+  const i = clamp(Math.round((x + GHALF) / GB), 0, GN), j = clamp(Math.round((z + GHALF) / GB), 0, GN);
+  const dx = x - gx(i), dz = z - gx(j);
+  const onCol = Math.abs(dx) <= Math.abs(dz);   // the nearer road: a column (runs along z) or a row (along x)
+  let dir;
+  if (onCol) { dir = ONE_WAY_COLS[i] ?? (Math.cos(player.heading) >= 0 ? 1 : -1); player.pos.set(gx(i) + dir * GLANE, 0, clamp(z, -GHALF, GHALF)); player.heading = dir > 0 ? 0 : Math.PI; }
+  else { dir = ONE_WAY_ROWS[j] ?? (Math.sin(player.heading) >= 0 ? 1 : -1); player.pos.set(clamp(x, -GHALF, GHALF), 0, gx(j) - dir * GLANE); player.heading = dir > 0 ? Math.PI / 2 : -Math.PI / 2; }
+  player.speed = 0;
+  camHeading = player.heading;
+  hud.toast('info', 'Back on the road');
+  stats.track('unstick', {});
+}
+function checkUnstick() {
+  if (unstickT && performance.now() - unstickT > 900) { unstickT = 0; if (Math.abs(player.speed) < 3) unstick(); else hud.toast('warn', 'Slow down first, then hold R'); }
+}
+
+// ---------- The auto and you: energy, petrol, wear, the chaya kada, the pump, the workshop, the tow ----------
+// The same rules and the same cards as Open World (src/ow/care.js, src/ow/help.js), on this town's map.
+const $c = (id) => document.getElementById(id);
+const PRICE = (v) => `${v < 0 ? '−' : ''}₹${Math.abs(Math.round(v))}`;
+let holeTip = false;
+function careEvents() {
+  for (const e of care.events.splice(0)) {
+    if (e.type === 'energy-low') hud.toast('warn', 'Energy is low', 'Have a chaya · chaya kadas are green on the map');
+    if (e.type === 'energy-empty') hud.toast('warn', 'Too tired', '20 km/h at most until you have a chaya');
+    if (e.type === 'petrol-low') hud.toast('warn', `Petrol at ${TUNE.petrolWarn}%`, 'Fill up at a pump · blue on the map');
+    if (e.type === 'petrol-empty') hud.toast('warn', 'Out of petrol', 'Call for help to get towed to a pump');
+    if (e.type === 'damaged') hud.toast('warn', `${PARTS[e.part].name} damaged`, `${PARTS[e.part].what} · fix it at a workshop (purple on the map)`);
+    if (e.type === 'broken') hud.toast('warn', `${PARTS[e.part].name} gone`, e.part === 'engine' || e.part === 'tyres' ? 'The auto can’t go: call for a tow' : PARTS[e.part].what);
+    if (e.type === 'resting') hud.toast('info', 'Resting in the seat', 'Energy is coming back slowly');
+    if (e.type === 'chaya-done') hud.toast('cash', 'Fresh again', 'Back on the road');
+    if (e.type === 'fill-done') hud.toast('cash', `Tank at ${Math.round(car.petrol)}%`, '');
+    if (e.type === 'fix-done') hud.toast('cash', e.patch ? 'Patched up' : 'Fixed', e.patch ? 'It drives: get it fixed properly when you have the money' : e.rest.length ? `Still to do: ${e.rest.map((k) => PARTS[k].name.toLowerCase()).join(', ')}` : 'Runs like new');
+    if (e.type === 'pothole') {
+      sound.crash(1 + e.jolt * 1.5); haptic(0.15 + e.jolt * 0.3, 140);
+      if (e.strength > 0 && missions.state === 'riding') missions.tripRating = Math.max(1, missions.tripRating - 0.25 * e.strength);
+      if (e.wear && !holeTip) { holeTip = true; hud.toast('warn', 'Pothole!', 'Under 25 km/h they’re only a bump'); }
+    }
+  }
+  for (const e of help.events.splice(0)) {
+    if (e.type === 'coming') hud.toast('info', `${e.name} is on the way`, `Coming with a rope to tow you to ${e.place.name}`);
+    if (e.type === 'towing') {
+      hud.toast('info', 'Rope tied', `${e.name} is towing you to ${e.place.name}`);
+      if (missions.abandon()) hud.toast('warn', 'Your passenger got out', 'They’ll find another auto · no fare');
+      stats.track('tow', { k: 'start' });
+    }
+    if (e.type === 'arrived') hud.toast('cash', `${e.name}: “Ellam sheriyaakum!”`, 'The town paid him for the tow · you pay nothing');
+    if (e.type === 'failed') { const o = care.roadsidePatch(money); hud.toast('cash', 'A mechanic came by on his scooter', o.price ? `Patched up so it drives · ₹${o.price}` : 'Patched up so it drives · pay him when you can'); }
+  }
+}
+// on the rope, the auto's model follows the position the tow gives it
+function syncTowed(dt) {
+  const m = player.m;
+  m.root.position.set(player.pos.x, 0, player.pos.z);
+  m.root.rotation.y = player.heading;
+  for (const w of m.wheels) w.rotation.x += (player.speed * dt) / 0.27;
+}
+// damage you can see and hear: engine smoke, a soft tyre, rain on the glass with a broken wiper, squealing brakes
+const _de = new THREE.Vector3(), _dv = new THREE.Vector3();
+function vfxDamage(dt) {
+  const dmg = car.damage, m = player.m;
+  if (dmg.engine > 0.35) vfx.emit('engine', dmg.engine * 9, dt, () => {
+    _de.set((Math.random() - 0.5) * 0.4, 0.7, -1.1); m.root.localToWorld(_de);
+    vfx.puff(_de, _dv.set((Math.random() - 0.5) * 0.4, 0.8, (Math.random() - 0.5) * 0.4), 1.6, [0.4, 0.2], [0.12, 0.12, 0.13, 0.25 + dmg.engine * 0.2]);
+  });
+  const soft = dmg.tyres > 0.45 ? 1 - (dmg.tyres - 0.45) * 0.4 : 1;
+  if (m.wheels[1]) m.wheels[1].scale.set(1, soft, 1);
+  m.root.rotation.z = (1 - soft) * 0.3;
+  $c('rainglass').style.opacity = raining && dmg.wiper > 0.5 ? String(camMode === 2 ? 0.9 : 0.45) : '0';
+  const k = readInput();
+  if (dmg.brakes > 0.4 && (k.down || k.brake) && player.speed > 3 && (vfxDamage.sq = (vfxDamage.sq ?? 0) - dt) <= 0) { vfxDamage.sq = 0.5; sound.beep?.([2900, 3100], 0.35, 0.03 * dmg.brakes, 'sawtooth', 3500); }
+}
+
+// chaya kada / pump / workshop: price, what you get, one main button
+const SHOP_IC = {
+  chaya: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/></svg>',
+  pump: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12M6 8h6"/><path d="M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg>',
+  workshop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>',
+};
+let shopAt = null;
+function nearShop() {
+  if (Math.abs(player.speed) > 1.5 || help.active || standTow.towed) return null;
+  // a stopped auto a few metres short of the pump gets pushed the rest of the way
+  let best = null, bd = care.stuck ? 18 : 11;
+  // stopped: only the place that can fix it counts (a chaya kada next door is no help)
+  const need = care.stuck ? (car.petrol <= 0 ? 'pump' : 'workshop') : null;
+  for (const p of services.places) { if (need && p.kind !== need) continue; const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z); if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+function drawShop() {
+  let p = nearShop() ?? (care.sipping || care.filling || care.fixing ? shopAt : null);
+  if (p && care.stuck && !(car.petrol <= 0 ? p.kind === 'pump' : p.kind === 'workshop')) p = null;
+  const el = $c('shop');
+  if (!p) { el.hidden = true; shopAt = null; return; }
+  const note = $c('sh-note');
+  if (p !== shopAt) { shopAt = p; el.hidden = false; note.textContent = ''; delete note.dataset.msg; delete note.dataset.auto; stats.track('shop', { k: p.kind }); }
+  $c('sh-ic').innerHTML = SHOP_IC[p.kind];
+  $c('sh-kind').textContent = p.kind === 'chaya' ? 'Chaya kada' : p.kind === 'pump' ? 'Petrol pump' : 'Workshop';
+  $c('sh-name').textContent = p.name;
+  let what, label, dis = false, pr = null;
+  if (p.kind === 'chaya') {
+    const o = care.chayaOffer();
+    what = `Chaya ₹${o.price} · <em>+${TUNE.chaya.gain}% energy over ${TUNE.chaya.secs} seconds</em>`;
+    if (care.sipping) { label = 'Drinking…'; dis = true; pr = 1 - care.sipping.left / TUNE.chaya.secs; }
+    else if (o.full) { label = 'You’re fresh'; dis = true; }
+    else label = `Have a chaya · ₹${o.price}`;
+  } else if (p.kind === 'pump') {
+    const o = care.fuelOffer(money);
+    what = `Petrol · <em>₹${TUNE.litre * 100} for a full tank · you have ${Math.ceil(car.petrol)}%</em>`;
+    if (care.filling) { label = 'Filling…'; dis = true; pr = car.petrol / Math.max(1, care.filling.to); }
+    else if (o.full) { label = 'Tank is full'; dis = true; }
+    else if (o.rescue) label = o.free ? `Fill ${TUNE.rescue}% · pay later` : `Fill ${TUNE.rescue}% · ₹${o.price} on credit`;
+    else if (o.price <= 0) { label = 'Not enough money'; dis = true; }
+    else label = o.partial ? `Fill ₹${o.price} worth` : `Fill up · ₹${o.price}`;
+  } else {
+    const o = care.repairOffer(money);
+    what = o.parts.length ? o.parts.map((k) => `${PARTS[k].name} ${Care.state(car.damage[k])}`).join(' · ') + ` · <em>about ${Math.round(care.fixSecs(o))} s</em>` : 'Nothing to fix · <em>your auto is in good shape</em>';
+    if (care.fixing) { label = care.fixing.to ? 'Patching…' : 'Fixing…'; dis = true; pr = 1 - care.fixing.left / care.fixing.total; }
+    else if (o.kind === 'none') { label = 'All good'; dis = true; }
+    else if (o.kind === 'all') label = `Fix it all · ₹${o.price}`;
+    else if (o.kind === 'some') label = `Fix ${o.fix.map((k) => PARTS[k].name.toLowerCase()).join(' & ')} · ₹${o.price}`;
+    else if (o.kind === 'patch') label = o.free ? 'Get me going · pay later' : `Get me going · ₹${o.price} on credit`;
+    else { label = 'Not enough money'; dis = true; }
+    const why = o.kind === 'some' ? `Fixing it all is ₹${o.total}. The rest can wait till you have the money.`
+      : o.kind === 'patch' ? (o.free ? 'Chettan patches it up for nothing today. Pay him when you can.' : `Fixing it all is ₹${o.total}. Chettan can patch it up so it drives, on credit.`)
+      : o.kind === 'short' ? 'It still drives. Take a few rides and come back.' : '';
+    if (!care.fixing && note.dataset.auto !== why && !note.dataset.msg) { note.textContent = why; note.dataset.auto = why; }
+  }
+  if (drawShop.what !== what) { $c('sh-what').innerHTML = what; drawShop.what = what; }
+  const btn = $c('sh-buy'), prog = $c('sh-prog');
+  btn.textContent = label + (TOUCH || dis ? '' : '  ·  F'); btn.disabled = dis;
+  prog.hidden = pr === null; if (pr !== null) prog.firstElementChild.style.width = `${Math.round(clamp(pr, 0, 1) * 100)}%`;
+}
+$c('sh-buy').addEventListener('click', () => {
+  const p = shopAt; if (!p || $c('sh-buy').disabled || !running || paused) return;
+  let ok = false;
+  const before = money.value;
+  if (p.kind === 'chaya') ok = care.buyChaya(money);
+  if (p.kind === 'pump') ok = !!care.buyFuel(money);
+  if (p.kind === 'workshop') ok = !!care.buyRepair(money);
+  if (ok) { sound.cash(); stats.track('shop', { k: `buy-${p.kind}`, amt: before - money.value }); }
+  const nt = $c('sh-note');
+  if (!ok) nt.textContent = 'Not enough money. Take a ride first.';
+  else if (money.value < 0 && before > money.value) nt.textContent = `Chettan gave you ${PRICE(Math.min(before, 0) - money.value + Math.max(before, 0))} on credit. It comes off today’s net.`;
+  else if (before === money.value && money.value < 0) nt.textContent = 'Nothing to pay for this one. Pay him when you can.';
+  nt.dataset.msg = '1';
+});
+
+// help call: choose pump or workshop, then see the helper coming
+function drawHelp() {
+  const el = $c('helpcard');
+  const fixHere = shopAt && (car.petrol <= 0 ? shopAt.kind === 'pump' : shopAt.kind === 'workshop');
+  const a = standTow.ask;
+  const show = help.active || !!a || (care.stuck && Math.abs(player.speed) < 0.6 && !fixHere);
+  el.hidden = !show;
+  if (!show) return;
+  const acts = $c('hp-acts');
+  $c('hp-now').parentElement.hidden = !(a && !a.helper);
+  if (a) {
+    acts.hidden = true;
+    if (!a.helper) {
+      $c('hp-title').textContent = 'Asking the drivers on your stand…';
+      $c('hp-text').textContent = `To tow you to ${a.place.name}. If nobody comes, a town driver will in ${Math.ceil(a.t)} s.`;
+    } else if (!a.tied) {
+      $c('hp-title').textContent = `${standTow.name(a.helper)} is coming to tow you`;
+      $c('hp-text').textContent = `${Math.round((a.dist ?? 0) / 10) * 10} m away · to ${a.place.name}`;
+    } else {
+      $c('hp-title').textContent = `${standTow.name(a.helper)} is towing you`;
+      $c('hp-text').textContent = `To ${a.place.name} · ${Math.round(Math.hypot(player.pos.x - a.place.x, player.pos.z - a.place.z) / 10) * 10} m to go`;
+    }
+    return;
+  }
+  if (help.state === 'coming') {
+    $c('hp-title').textContent = `${help.name} is coming with a rope`;
+    $c('hp-text').textContent = `${Math.round(help.distance / 10) * 10} m away · towing to ${help.target.place.name} · free for you`;
+    acts.hidden = true;
+  } else if (help.state === 'towing') {
+    $c('hp-title').textContent = `${help.name} is towing you`;
+    $c('hp-text').textContent = `To ${help.target.place.name} · ${Math.round(Math.max(0, help.path?.len - help.s) / 10) * 10} m to go`;
+    acts.hidden = true;
+  } else {
+    const why = car.petrol <= 0 ? 'Out of petrol.' : car.damage.engine >= 1 ? 'The engine has given up.' : 'A tyre is gone.';
+    $c('hp-title').textContent = 'Auto stopped';
+    $c('hp-text').textContent = `${why} Call another driver to tow you. It’s free: the town pays the helper.`;
+    acts.hidden = false;
+    const pumpFirst = car.petrol <= 0;
+    const [pb, wb] = [acts.querySelector('[data-help="pump"]'), acts.querySelector('[data-help="workshop"]')];
+    pb.className = pumpFirst ? 'primary' : 'ghost'; wb.className = pumpFirst ? 'ghost' : 'primary';
+    if ((acts.firstElementChild === pb) !== pumpFirst) acts.prepend(pumpFirst ? pb : wb);
+  }
+}
+function callTownDriver(kind) {
+  if (help.call(kind)) { stats.track('tow', { k: 'called', to: kind }); return; }
+  const o = care.roadsidePatch(money);
+  hud.toast('cash', 'A mechanic came by on his scooter', o.price ? `Patched up so it drives · ₹${o.price}` : 'Patched up so it drives · pay him when you can');
+}
+$c('hp-now').addEventListener('click', () => { const k = standTow.giveUp(); if (k) callTownDriver(k); });
+document.querySelectorAll('[data-help]').forEach((b) => b.addEventListener('click', () => {
+  if (help.active || standTow.ask || !running || paused) return;
+  // on a stand, your friends get asked first
+  if (standTow.request(b.dataset.help)) { stats.track('tow', { k: 'asked' }); return; }
+  if (help.call(b.dataset.help)) { stats.track('tow', { k: 'called', to: b.dataset.help }); return; }
+  // no one can reach you by road: a mechanic comes on a scooter and patches it where it stands
+  const o = care.roadsidePatch(money);
+  hud.toast('cash', 'A mechanic came by on his scooter', o.price ? `Patched up so it drives · ₹${o.price}` : 'Patched up so it drives · pay him when you can');
+}));
+
+// towing between friends on a stand: the stuck side and the helper side
+function towEvents() {
+  for (const e of standTow.events.splice(0)) {
+    if (e.type === 'nobody') { hud.toast('info', 'Nobody on the stand could come', 'A town driver is on the way'); callTownDriver(e.kind); }
+    if (e.type === 'left') { hud.toast('warn', `${e.name} had to go`, 'A town driver is coming instead'); callTownDriver(e.kind); }
+    if (e.type === 'coming') { hud.toast('info', `${e.name} is coming to tow you`, 'Stay where you are'); stats.track('tow', { k: 'friend-coming' }); }
+    if (e.type === 'tied') {
+      hud.toast('info', 'Rope tied', `${e.name} is towing you to ${e.place.name}`);
+      if (missions.abandon()) hud.toast('warn', 'Your passenger got out', 'They’ll find another auto · no fare');
+    }
+    if (e.type === 'arrived') { hud.toast('cash', `${e.name} got you to ${e.place.name}`, 'Ellam sheriyaakum! · the town pays the helper'); stats.track('tow', { k: 'friend-done' }); }
+    if (e.type === 'hooked') hud.toast('info', `Rope tied to ${e.name}’s auto`, `Take it slow to ${e.place?.name ?? 'the pump'} · they follow your track`);
+    if (e.type === 'paid') { money.value += e.pay; sound.cash(); hud.toast('cash', `${e.name}: “Thanks, machaa!”`, `You towed them to ${e.place?.name ?? 'safety'} · the town paid you`, `₹${e.pay}`); stats.track('tow', { k: 'friend-paid', amt: e.pay }); }
+    if (e.type === 'cancelled') hud.toast('info', `${e.name} doesn’t need the tow any more`, '');
+    if (e.type === 'taken') hud.toast('info', `Someone else is going for ${e.name}`, '');
+  }
+}
+// the helper's card: a friend's auto has stopped (or you're on the way, or towing them)
+function drawTowOffer() {
+  const el = $c('towoffer'), g = standTow.give;
+  const free = !standTow.ask && !help.active && !care.stuck && missions.state !== 'riding' && !shopAt;
+  const o = !g && free ? standTow.offers()[0] : null;
+  el.hidden = !g && !o;
+  if (el.hidden) return;
+  $c('to-yes').hidden = !!g; $c('to-no').hidden = !!g; $c('to-stop').hidden = !g;
+  if (g) {
+    $c('to-title').textContent = g.tied ? `Towing ${g.name}` : `Going to help ${g.name}`;
+    $c('to-text').textContent = g.tied ? `To ${g.place?.name ?? 'the pump'} · ${Math.round((g.left ?? 0) / 10) * 10} m · keep it under 25 km/h` : `${Math.round((g.far ?? 0) / 10) * 10} m away · follow the white pin`;
+  } else {
+    el.dataset.id = o.id;
+    $c('to-title').textContent = `${o.name}’s auto has stopped`;
+    $c('to-text').textContent = `${Math.round(o.dist / 10) * 10} m away · tow them to ${o.place} · the town pays you about ₹${50 + Math.round((o.dist / 1000) * 15)}`;
+  }
+}
+$c('to-yes').addEventListener('click', () => { const id = $c('towoffer').dataset.id; if (id && !standTow.give) { standTow.accept(id); stats.track('tow', { k: 'friend-accept' }); } });
+$c('to-no').addEventListener('click', () => { const id = $c('towoffer').dataset.id; if (id) standTow.decline(id); });
+$c('to-stop').addEventListener('click', () => { const g = standTow.give; if (g) { standTow.drop(); hud.toast('info', `You let go of ${g.name}’s rope`, 'A town driver will take over'); } });
+// the helper's pins: the friend while you drive to them, the pump or workshop once they're on the rope
+function towPins() {
+  const g = standTow.give, r = g && mp.remotes.get(g.id);
+  hud.pins = !g ? null : g.tied ? (g.place ? [{ x: g.place.x, z: g.place.z, color: '#ffffff' }] : null) : r ? [{ x: r.pos.x, z: r.pos.z, color: '#ffffff' }] : null;
+}
+
+// energy and petrol under today's money; a small warning for each hurt part; the dim when tired
+const meters = { energy: $c('m-energy'), petrol: $c('m-petrol') };
+function drawCare() {
+  for (const k of ['energy', 'petrol']) {
+    const el = meters[k], v = car[k];
+    el.querySelector('.bar i').style.width = `${v}%`;
+    const tgt = k === 'energy' ? care.sipping?.to : care.filling?.to;
+    el.querySelector('.bar u').style.width = `${tgt ?? 0}%`;
+    const low = k === 'energy' ? v < TUNE.lowEnergy : v < TUNE.petrolWarn;
+    el.classList.toggle('low', low && v > 0);
+    el.classList.toggle('empty', v <= 0);
+    const txt = v <= 0 ? (k === 'energy' ? 'Tired' : 'Empty') : low ? `Low ${Math.ceil(v)}%` : `${Math.ceil(v)}%`;
+    const pct = el.querySelector('.pct'); if (pct.textContent !== txt) pct.textContent = txt;
+  }
+  const warn = care.damaged.map(([k, v]) => `<span class="${v >= 0.6 ? 'bad' : ''}">${PARTS[k].name}${v >= 1 ? ' gone' : v >= 0.6 ? ' bad' : ''}</span>`).join('');
+  if (warn !== drawCare.warn) { $c('carwarn').innerHTML = warn; drawCare.warn = warn; }
+  $c('tired').hidden = !(care.dimming > 0);
+  drawShop();
+  drawHelp();
+  drawTowOffer();
+  towPins();
+}
+
+// ---------- Town map (M, or tap the minimap): the whole town, north up, game paused ----------
+let mapOpen = false;
+const tmEl = document.createElement('div');
+tmEl.className = 'townmap'; tmEl.hidden = true;
+tmEl.innerHTML = `<canvas></canvas><button class="tm-x" aria-label="Close the map">×</button>
+  <div class="tm-key"><span><i style="background:#fff"></i>You</span><span><i style="background:#ffd23f"></i>Pick up</span><span><i style="background:#3ee07a"></i>Drop</span><span><i style="background:#ff4a3a"></i>Signal</span><span><i style="background:#9fc4ff"></i>One-way</span><span><i style="background:#2a5cff"></i>Police chasing you</span><span><i style="background:#2fd36c"></i>Chaya kada</span><span><i style="background:#4fa3d9"></i>Petrol pump</span><span><i style="background:#c77dff"></i>Workshop</span></div>
+  <div class="tm-hint"><kbd>M</kbd> <kbd>Esc</kbd> close</div>`;
+document.body.appendChild(tmEl);
+tmEl.querySelector('.tm-x').addEventListener('click', () => townMap(false));
+tmEl.addEventListener('click', (e) => { if (e.target === tmEl) townMap(false); });
+function townMap(on) {
+  if (on === mapOpen || (on && (!running || paused))) return;
+  mapOpen = on;
+  tmEl.hidden = !on;
+  setPaused(on, false);
+  if (on) drawTownMap();
+}
+function drawTownMap() {
+  const cv = tmEl.querySelector('canvas');
+  const css = cv.getBoundingClientRect().width || 600, dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = cv.height = Math.round(css * dpr);
+  const x = cv.getContext('2d'), S = cv.width, k = S / (BOUND * 2);
+  const P = (v) => (v + BOUND) * k;
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(hud.static, 0, 0, S, S);
+  x.lineJoin = 'round'; x.lineCap = 'round';
+  if (missions.route && missions.state !== 'cooldown') {
+    const col = missions.state === 'riding' ? '#3ee07a' : '#ffd23f';
+    const path = () => { x.beginPath(); missions.route.forEach((p, n) => (n ? x.lineTo(P(p.x), P(p.z)) : x.moveTo(P(p.x), P(p.z)))); };
+    x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 9 * dpr; path(); x.stroke();
+    x.strokeStyle = col; x.lineWidth = 5 * dpr; path(); x.stroke();
+  }
+  for (const s of world.signals) { x.fillStyle = '#ff4a3a'; x.strokeStyle = '#111'; x.lineWidth = 2 * dpr; x.beginPath(); x.arc(P(s.x), P(s.z), 5 * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  for (const p of services.places) { x.fillStyle = PLACE_COL[p.kind]; x.strokeStyle = '#111'; x.lineWidth = 2 * dpr; x.beginPath(); x.arc(P(p.x), P(p.z), (p.kind === 'chaya' ? 5 : 7) * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  if (help.mesh) { x.fillStyle = '#fff'; x.strokeStyle = '#111'; x.lineWidth = 2 * dpr; x.beginPath(); x.arc(P(help.mesh.position.x), P(help.mesh.position.z), 7 * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  const pin = (p, col) => { if (!p) return; x.fillStyle = col; x.strokeStyle = '#111'; x.lineWidth = 3 * dpr; x.beginPath(); x.arc(P(p.x), P(p.z), 9 * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); };
+  if (missions.state === 'pickup') pin(missions.spot, '#ffd23f');
+  if (missions.state === 'riding') pin(missions.dest, '#3ee07a');
+  // landmarks
+  x.font = `800 ${Math.max(8, Math.min(13, css / 60)) * dpr}px "Baloo Chettan 2", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (const key in LANDMARKS) {
+    const [i, j] = key.split(',').map(Number);
+    const lx = P(gx(i) + GB / 2), ly = P(gx(j) + GB / 2);
+    x.lineWidth = 4 * dpr; x.strokeStyle = 'rgba(0,0,0,.75)'; x.strokeText(LANDMARKS[key].short, lx, ly);
+    x.fillStyle = '#fff'; x.fillText(LANDMARKS[key].short, lx, ly);
+  }
+  const chase = police.chasing;
+  if (chase) { x.fillStyle = '#2a5cff'; x.strokeStyle = '#fff'; x.lineWidth = 2.5 * dpr; x.beginPath(); x.arc(P(chase.pos.x), P(chase.pos.z), 7 * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  // you
+  x.save(); x.translate(P(player.pos.x), P(player.pos.z)); x.rotate(-player.heading + Math.PI);
+  x.fillStyle = '#fff'; x.strokeStyle = '#111'; x.lineWidth = 3 * dpr;
+  const a = 12 * dpr; x.beginPath(); x.moveTo(0, -a); x.lineTo(a * 0.75, a * 0.75); x.lineTo(0, a * 0.35); x.lineTo(-a * 0.75, a * 0.75); x.closePath(); x.fill(); x.stroke();
+  x.restore();
+}
 
 // ---------- Indicators ----------
 // Steering at speed blinks an indicator, and keeps it going for a moment after the turn.
@@ -470,6 +861,7 @@ function setDay(kind, announce) {
   world.props.groups.festival.visible = kind === 'festival';
   world.props.groups.christmas.visible = kind === 'christmas';
   world.props.groups.hartal.visible = kind === 'hartal';
+  police.cancel();
   traffic.setDay(kind === 'christmas' ? 'normal' : kind);
   missions.fareMult = kind === 'hartal' ? 2 : kind === 'festival' ? 1.2 : 1;
   if ((kind === 'monsoon') !== raining) setRain(kind === 'monsoon', true);
@@ -715,7 +1107,7 @@ function nearHint() {
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function updateStand(dt) {
   if (!mp.active) { if (!standEl.hidden) standEl.hidden = true; hud.others = null; return; }
-  const bump = mp.update(dt, player, camera, { riding: missions.state === 'riding', net: missions.cash, rides: missions.trips }, !paused);
+  const bump = mp.update(dt, player, camera, { riding: missions.state === 'riding', net: missions.cash, rides: missions.trips, tow: standTow.state() }, !paused);
   if (bump) { sound.crash(bump.impact); haptic(Math.min(1, bump.impact / 8), 160); }
   hud.others = [...mp.remotes.values()].filter((r) => r.seen).map((r) => { const m = mp.member(r.id); return { x: r.pos.x, z: r.pos.z, h: r.heading, color: m?.color ?? '#fff', name: m?.name ?? '', away: !!m?.away }; });
   nearHint();
@@ -793,14 +1185,22 @@ let t = 0, hudT = 0, humpCd = 0;
 function step(dt) {
   t += dt;
   const events = [];
-  player.grip = raining ? 0.75 : 1;
-  const bump = player.update(dt, readInput(), world, t);
+  const towing = help.state === 'towing' || standTow.towed;
+  player.grip = care.grip(raining);
+  const bump = towing ? (syncTowed(dt), null) : player.update(dt, care.input(readInput(), t), world, t);
   updateIndicators(dt);
   if (bump) {
     sound.crash(bump.impact);
     haptic(bump.impact / 8, 160, bump.impact > 6 ? 0.5 : 0);
+    care.crash(bump.impact);
     if (bump.impact > 4.5 && !(player.rammedCd > 0)) rules.fire('bump');   // not your fault when a Benz just threw you there
   }
+  care.update(dt, player, money);
+  help.update(dt);
+  standTow.update(dt);
+  careEvents();
+  towEvents();
+  vfxDamage(dt);
   emitSmoke(dt);
   traffic.update(dt, t, player, events);
   traffic.collidePlayer(player, events, dt);
@@ -815,7 +1215,9 @@ function step(dt) {
     haptic(0.25, 90);
   }
   peds.update(dt, player, events);
-  rules.update(dt, player, t);
+  if (!towing) { rules.update(dt, player, t); police.update(dt, player); } else if (police.active) police.cancel();
+  checkUnstick();
+  policeEvents();
   missions.update(dt, t);
   world.update(t, dt);
 
@@ -823,13 +1225,16 @@ function step(dt) {
     if (e.type === 'crash') {
       sound.crash(e.impact);
       haptic(Math.min(1, e.impact / 7), 260, 0.6);
+      // a car running into you while you're stopped is their fault: a fright, no damage
+      if (Math.abs(player.speed) >= 1 && !towing) care.crash(e.impact);
       const c = e.car;
       // the rich kids never get a challan, and they let you know why
       if (c.reckless) {
         setTimeout(() => hud.bubble(pick(DRIVER_HIT[c.type]), WHO[c.type], carTarget(c), carH(c), 'driver', 3.8), 700);
         if (!daddyCalled) { daddyCalled = true; setTimeout(() => { hud.toast('info', 'No case filed', 'Daddy made one phone call'); daddyCalled = false; }, 4200); }
       } else {
-        rules.fire('crash');
+        if (c.police) police.rammed(c, player);
+        if (!towing) rules.fire('crash');
         setTimeout(() => hud.bubble(pick(DRIVER_HIT[c.type] ?? DRIVER_HIT.car), WHO[c.type] ?? 'Driver', carTarget(c), carH(c), 'driver'), 350);
       }
       setTimeout(() => sound.honk(c.pos.distanceTo(player.pos), 0, c.type === 'bus'), 150);
@@ -922,6 +1327,7 @@ function step(dt) {
 
   sound.update(dt, player, world, raining, { wet: wetness, night: nightAmt });
   sound.radio?.updateMix(dt, camMode === 2, Math.abs(player.speed));
+  drawCare(dt);
   hudT -= dt;
   if (hudT <= 0) {
     hud.update(player, missions, rules, sound.radio, GOAL);
@@ -1129,7 +1535,10 @@ if (new URLSearchParams(location.search).has('dev')) {
 }
 
 // handy for debugging from the console
-window.__ottam = { vfx, skies, post, player, traffic, peds, missions, world, rules, sound, hud, setRain, input, scene, camera };
+window.__ottam = { vfx, skies, post, player, traffic, peds, missions, world, rules, sound, hud, setRain, input, scene, camera, police, townMap, unstick };
 window.__ottam.setHour = (h) => { gameHour = h; };
+window.__ottam.setCam = (m) => { camMode = m; };
+window.__ottam.renderer = renderer;
+Object.assign(window.__ottam, { care, help, services, car, money, standTow, drawHelp, drawTowOffer });
 window.__ottam.weather = weather;
 window.__ottam.gfx = gfx; window.__ottam.mp = mp; window.__ottam.frameFlatness = frameFlatness;

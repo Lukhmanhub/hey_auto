@@ -8,12 +8,14 @@ const K = [
   { h: 0, top: '#070d1c', horizon: '#141c2e', sunCol: '#9fb4ff', sun: 0.32, hemiSky: '#33456e', hemiGround: '#0b0d12', hemi: 0.32, exposure: 1.35, env: 0.07, fogFar: 300, night: 1 },
   { h: 4.9, top: '#0b1428', horizon: '#1d2740', sunCol: '#9fb4ff', sun: 0.3, hemiSky: '#33456e', hemiGround: '#0b0d12', hemi: 0.32, exposure: 1.35, env: 0.07, fogFar: 300, night: 1 },
   { h: 5.8, top: '#26385c', horizon: '#c98b6a', sunCol: '#ff9a5a', sun: 0.45, hemiSky: '#8a8fb0', hemiGround: '#2a2a22', hemi: 0.35, exposure: 1.2, env: 0.25, fogFar: 380, night: 0.5 },
-  { h: 6.6, top: '#5a82b0', horizon: '#f2b07a', sunCol: '#ffa860', sun: 1.4, hemiSky: '#c9cfe0', hemiGround: '#5a5a3a', hemi: 0.42, exposure: 1.05, env: 0.55, fogFar: 460, night: 0 },
-  { h: 8, top: '#78a0c4', horizon: '#e2cba6', sunCol: '#ffdcae', sun: 2.3, hemiSky: '#dcecff', hemiGround: '#6b7a45', hemi: 0.5, exposure: 1.0, env: 0.7, fogFar: 500, night: 0 },
-  { h: 13, top: '#7fa6c6', horizon: '#d9c8a8', sunCol: '#fff0d6', sun: 2.9, hemiSky: '#dcecff', hemiGround: '#6b7a45', hemi: 0.5, exposure: 1.0, env: 0.75, fogFar: 520, night: 0 },
-  { h: 16.3, top: '#7b9fc0', horizon: '#e4c896', sunCol: '#ffe0a8', sun: 2.6, hemiSky: '#e8e4d6', hemiGround: '#6b6a40', hemi: 0.5, exposure: 1.0, env: 0.7, fogFar: 500, night: 0 },
+  { h: 6.6, top: '#5e8ec4', horizon: '#f2c49a', sunCol: '#ffb070', sun: 1.6, hemiSky: '#b4bcd8', hemiGround: '#6e5c4c', hemi: 0.42, exposure: 1.05, env: 0.4, fogFar: 520, night: 0 },
+  // daytime: one warm sun (#FFD9A8), a cool sky fill (hemisphere #ABB5D6 over #806A58), a clear blue sky
+  // and a light fog the colour of the horizon, so distant streets fade into the sky, not into beige
+  { h: 8, top: '#6faee6', horizon: '#cfe3f2', sunCol: '#ffd9a8', sun: 2.7, hemiSky: '#abb5d6', hemiGround: '#806a58', hemi: 0.45, exposure: 1.1, env: 0.55, fogFar: 640, night: 0 },
+  { h: 13, top: '#6aaae4', horizon: '#cde2f2', sunCol: '#ffd9a8', sun: 3.0, hemiSky: '#abb5d6', hemiGround: '#806a58', hemi: 0.45, exposure: 1.1, env: 0.55, fogFar: 680, night: 0 },
+  { h: 16.3, top: '#6ea9e0', horizon: '#d6e2ec', sunCol: '#ffd9a8', sun: 2.8, hemiSky: '#abb5d6', hemiGround: '#806a58', hemi: 0.45, exposure: 1.1, env: 0.55, fogFar: 640, night: 0 },
   // golden hour: low warm light, long shadows, a honey-coloured haze
-  { h: 17.4, top: '#6f92b8', horizon: '#f2c27e', sunCol: '#ffbe6a', sun: 2.2, hemiSky: '#f0d8b0', hemiGround: '#6a5a38', hemi: 0.48, exposure: 1.02, env: 0.6, fogFar: 480, night: 0 },
+  { h: 17.4, top: '#6492c4', horizon: '#f0cf9e', sunCol: '#ffbe6a', sun: 2.2, hemiSky: '#f0d8b0', hemiGround: '#6a5a38', hemi: 0.48, exposure: 1.02, env: 0.6, fogFar: 480, night: 0 },
   // sunset: the disc sits on the horizon, sky burns orange-pink on that side, blue-violet overhead
   { h: 18.25, top: '#4a6596', horizon: '#ff9a5c', sunCol: '#ff7a3a', sun: 1.25, hemiSky: '#e0a890', hemiGround: '#4a3226', hemi: 0.42, exposure: 1.08, env: 0.42, fogFar: 440, night: 0.05 },
   { h: 18.75, top: '#2c3c6a', horizon: '#e0705a', sunCol: '#ff5a3a', sun: 0.55, hemiSky: '#a88aa0', hemiGround: '#2a2020', hemi: 0.38, exposure: 1.15, env: 0.25, fogFar: 400, night: 0.3 },
@@ -37,7 +39,8 @@ export function skyAt(hour) {
 const sd = new THREE.Vector3(), md = new THREE.Vector3();
 export function sunDirAt(hour) {
   const a = ((hour - 6.2) / 12.45) * Math.PI;
-  return sd.set(Math.cos(a) * 0.9, Math.sin(a), 0.3).normalize();
+  // a flat arc, about 35° high through the working day (42° at noon): long, readable shadows
+  return sd.set(Math.cos(a) * 0.9, Math.sin(a) * 0.5, 0.55).normalize();
 }
 export function lightDirAt(hour) {
   const s = sunDirAt(hour);

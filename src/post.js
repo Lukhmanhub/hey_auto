@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import {
   EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode,
-  VignetteEffect, LUT3DEffect, LookupTexture, HueSaturationEffect, NoiseEffect, BlendFunction,
+  VignetteEffect, LUT3DEffect, LookupTexture, HueSaturationEffect, BrightnessContrastEffect,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 
@@ -45,20 +45,21 @@ export class Post {
     this.composer.addPass(new RenderPass(scene, camera));
 
     this.ao = new N8AOPostPass(scene, camera, w, h);
-    Object.assign(this.ao.configuration, { aoRadius: 2.2, distanceFalloff: 1.2, intensity: 2.2, halfRes: true, color: new THREE.Color('#2a2418') });
+    // contact shadows lean blue, like the sky they're hidden from
+    Object.assign(this.ao.configuration, { aoRadius: 2.2, distanceFalloff: 1.2, intensity: 2, halfRes: true, color: new THREE.Color('#1c2438') });
     this.ao.setQualityMode('Low');
     this.composer.addPass(this.ao);
 
-    // low threshold, wide radius: bright sky and sunlit walls bleed a soft glare into the haze
-    this.bloom = new BloomEffect({ intensity: 0.5, luminanceThreshold: 0.62, luminanceSmoothing: 0.35, mipmapBlur: true, radius: 0.82 });
-    this.tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    this.grade = new LUT3DEffect(keralaGrade());
-    this.sat = new HueSaturationEffect({ saturation: 0.02 });
-    // fine film grain: takes the digital crispness off, like a real lens in dusty air
-    this.grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false });
-    this.grain.blendMode.opacity.value = 0.12;
-    this.vignette = new VignetteEffect({ offset: 0.32, darkness: 0.42 });
-    this.composer.addPass(new EffectPass(camera, this.bloom, this.tone, this.grade, this.sat, this.vignette, this.grain));
+    // high threshold: only what glows (lamps, lit signs, head and tail lights) blooms; sunlit walls stay crisp
+    this.bloom = new BloomEffect({ intensity: 0.7, luminanceThreshold: 0.95, luminanceSmoothing: 0.08, mipmapBlur: true, radius: 0.6 });
+    // tone mapping happens here and only here (the renderer's own is off while the chain runs). Neutral keeps
+    // the palette's flat colours true instead of pushing yellows to orange
+    this.tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
+    this.grade = new LUT3DEffect(keralaGrade());     // kept for the debug panel, not in the chain
+    this.sat = new HueSaturationEffect({ saturation: 0.1 });               // ≈ saturation 1.1
+    this.contrast = new BrightnessContrastEffect({ contrast: 0.05 });     // ≈ contrast 1.05
+    this.vignette = new VignetteEffect({ offset: 0.4, darkness: 0.22 });
+    this.composer.addPass(new EffectPass(camera, this.bloom, this.tone, this.sat, this.contrast, this.vignette));
     this.exposure = 1;
   }
   setGrade(opts) { const old = this.grade.lut; this.grade.lut = keralaGrade(opts); old.dispose(); }
@@ -71,7 +72,6 @@ export class Post {
     this.ao.enabled = q === 'high' && !safe;
     this.composer.multisampling = safe ? 0 : q === 'high' ? Math.min(4, this.renderer.capabilities.maxSamples) : q === 'medium' ? 2 : 0;
     this.bloom.blendMode.opacity.value = q === 'low' ? 0 : 1;
-    this.grain.blendMode.opacity.value = q === 'low' ? 0 : 0.12;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q === 'low' || this.level >= 3 ? 1 : this.maxDpr ?? 1.5));
     this.composer.setSize(...viewSize());
     if (sun) { const s = this.level >= 3 ? 512 : q === 'low' || (this.mobile && (q !== 'high' || safe)) ? 1024 : 2048; if (sun.shadow.mapSize.x !== s) { sun.shadow.mapSize.set(s, s); sun.shadow.map?.dispose(); sun.shadow.map = null; } }
@@ -82,7 +82,7 @@ export class Post {
     r.toneMappingExposure = this.exposure;
     if (this.bypass) {
       // straight to the screen: the renderer does the tone mapping the effect chain normally would
-      r.toneMapping = THREE.ACESFilmicToneMapping;
+      r.toneMapping = THREE.NeutralToneMapping;
       r.setRenderTarget(null);
       r.render(this.scene, this.camera);
       return;

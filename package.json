@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Ottam \u2014 an open-world auto-rickshaw driving game set in Kerala",
+  "description": "Ottam — an open-world auto-rickshaw driving game set in Kerala",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -23,6 +23,7 @@
     "three": "^0.170.0"
   },
   "devDependencies": {
+    "clipper2-js": "^1.2.4",
     "tweakpane": "^4.0.5",
     "vite": "^5.4.11"
   }

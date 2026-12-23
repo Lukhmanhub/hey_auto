@@ -113,6 +113,7 @@ export function buildWorld(scene) {
     }
   }
   const col = new Colliders();
+  const teaStalls = [];   // chaya kadas, where a tired driver can stop for a tea
   const mats = makeMaterials();
   const roofs = new TexBucket(2.4);      // Mangalore tiles
   const lat = new TexBucket(1.2);        // laterite blocks
@@ -271,6 +272,7 @@ export function buildWorld(scene) {
   const patchB = new Bucket();
   const potB = new Bucket();
   const potGeo = new THREE.CircleGeometry(1, 10);
+  const potholes = [];   // where they are, so driving into one can be felt (and wear the tyres a little)
   for (let n = 0; n < 420; n++) {
     const k = Math.floor(prand() * (N + 1)), vertical = prand() < 0.5;
     const along = -HALF + prand() * HALF * 2;
@@ -281,7 +283,9 @@ export function buildWorld(scene) {
     const lat = (prand() - 0.5) * 2 * (ROAD_HALF - 0.8);
     const x = vertical ? gx(k) + lat : along, z = vertical ? along : gx(k) + lat;
     if (prand() < 0.3) {
-      potB.add(potGeo, prand() < 0.5 ? '#232323' : '#2c2b29', x, 0.026, z, -Math.PI / 2, 0, prand() * 3, 0.25 + prand() * 0.45, 0.2 + prand() * 0.35, 1);
+      const pc = prand() < 0.5 ? '#232323' : '#2c2b29', rz = prand() * 3, sx = 0.25 + prand() * 0.45, sy = 0.2 + prand() * 0.35;
+      potB.add(potGeo, pc, x, 0.026, z, -Math.PI / 2, 0, rz, sx, sy, 1);
+      potholes.push({ x, z, r: (sx + sy) / 2 });
     } else {
       const w = 0.8 + prand() * 2.6, d = 0.6 + prand() * 1.8;
       const g = new THREE.PlaneGeometry(w, d);
@@ -415,6 +419,7 @@ export function buildWorld(scene) {
     let cx = lx0 + lot / 2, cz = lz0 + lot / 2;
     if (nz < 0) cz = lz0 + set + d / 2; if (nz > 0) cz = lz0 + lot - set - d / 2;
     if (nx < 0) cx = lx0 + set + d / 2; if (nx > 0) cx = lx0 + lot - set - d / 2;
+    teaStalls.push({ x: cx, z: cz, nx, nz });
     const ry = Math.atan2(nx, nz);
     const P = (a, b) => [cx + tx * a + nx * b, cz + tz * a + nz * b];
     const put = (bucket, geo, color, a, b, y, rx = 0) => { const [x, z] = P(a, b); bucket.add(geo, color, x, y, z, rx, ry, 0, 1, 1, 1, 'YXZ'); };
@@ -1454,5 +1459,5 @@ export function buildWorld(scene) {
     props.update(t, dt);
   }
 
-  return { billboards, setSkyline, metroX, setNight, props, shops, posterMeshes, electionGroup, setWind, setWet, mats, posterSpots: posters.spots, politicalSpots: politics.spots, colliders: col, zoneAt, alleys, signals, lmSpots, setRain, update, canal: [zc0, zc1] };
+  return { potholes, teaStalls, billboards, setSkyline, metroX, setNight, props, shops, posterMeshes, electionGroup, setWind, setWet, mats, posterSpots: posters.spots, politicalSpots: politics.spots, colliders: col, zoneAt, alleys, signals, lmSpots, setRain, update, canal: [zc0, zc1] };
 }

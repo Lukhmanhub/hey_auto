@@ -21,6 +21,8 @@ writeFileSync('cf/_headers', `/*
   Cache-Control: public, max-age=604800
 /heyauto/fonts/*
   Cache-Control: public, max-age=604800
+/heyauto/maps/*
+  Cache-Control: public, max-age=86400
 `);
 writeFileSync('cf/_redirects', `/ /heyauto/ 302
 /heyauto /heyauto/ 301
