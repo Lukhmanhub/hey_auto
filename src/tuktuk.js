@@ -7,7 +7,10 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const BASE = `${import.meta.env.BASE_URL}models/tuktuk/`;
-const SIZE = 2048, TILE = 682;
+const SIZE = 2048, TILE = 682;   // the atlas layout (UVs are fractions of it, so the phones' 1024 px copies use the same numbers)
+// phones get half-size textures (a quarter of the GPU memory): running out of it is what blanks the screen
+const PHONE = typeof document !== 'undefined' && document.documentElement.classList.contains('touch');
+const GIVE_UP = 15000;           // ms: a slow connection starts with the classic auto instead of waiting
 const S = 0.0105;                          // centimetres → metres, a touch over life size to match the town
 const CX = 17, CZ = 24, OZ = 0.11, GY = 1;  // model centre (cm) and where it lands
 export const TUK = {
@@ -31,11 +34,14 @@ export function loadTukTuk() {
   if (loading) return loading;
   if (/[?&]oldauto\b/.test(location.search)) return (loading = Promise.resolve());   // dev: compare with the old auto
   const tl = new THREE.TextureLoader();
-  const t = (f, srgb) => new Promise((res, rej) => tl.load(BASE + f, (x) => { x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; res(x); }, undefined, rej));
-  loading = Promise.all([
+  const t = (f, srgb) => new Promise((res, rej) => tl.load(BASE + f, (x) => { x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = PHONE ? 2 : 8; res(x); }, undefined, rej));
+  const k = PHONE ? '_1k' : '';
+  let late = false;
+  const model = Promise.all([
     new Promise((res, rej) => new FBXLoader(noTextures).load(BASE + 'tuktuk.fbx', res, undefined, rej)),
-    t('base.jpg', true), t('normal.jpg'), t('orm.jpg'), t('paint.png'),
+    t(`base${k}.jpg`, true), t(`normal${k}.jpg`), t(`orm${k}.jpg`), t('paint.png'),
   ]).then(([fbx, base, normal, orm, paint]) => {
+    if (late) { for (const x of [base, normal, orm, paint]) x.dispose(); return; }   // the game already started with the classic auto
     tex = { base, normal, orm, paint };
     const groups = { body: [], front: [], fork: [], rear: [], glass: [] };
     fbx.updateMatrixWorld(true);
@@ -69,6 +75,7 @@ export function loadTukTuk() {
     parts.whole = mergeGeometries([parts.body, back(parts.front, TUK.frontAxle), back(parts.fork, TUK.frontAxle), back(parts.rear, TUK.rearAxle)], false);
     for (const g of Object.values(parts)) g.computeBoundingSphere();
   }).catch((e) => { console.warn('TukTuk model failed to load, keeping the classic auto', e); });
+  loading = Promise.race([model, new Promise((r) => setTimeout(() => { if (!parts) { late = true; console.warn('TukTuk model is slow, starting with the classic auto'); } r(); }, GIVE_UP))]);
   return loading;
 }
 

@@ -274,7 +274,21 @@
       document.documentElement.classList.add('touch');
       document.querySelector('meta[name=viewport]').content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
     }
-    import('./src/main.js');
+    // A phone on mobile data can drop the download of the game's code: the browser then never retries, and
+    // the page would sit on the loading screen. Reload (twice at most), then say so with a button to retry.
+    let tries = 0;
+    try { tries = +(sessionStorage.getItem('heyauto-load') || 0); } catch { /* private mode */ }
+    import('./src/main.js').then(() => { try { sessionStorage.removeItem('heyauto-load'); } catch { /* private mode */ } }).catch((e) => {
+      console.error('Hey Auto failed to start', e);
+      if (tries < 2) { try { sessionStorage.setItem('heyauto-load', String(tries + 1)); } catch { /* private mode */ } setTimeout(() => location.reload(), 1200); return; }
+      try { sessionStorage.removeItem('heyauto-load'); } catch { /* private mode */ }
+      const box = document.createElement('div');
+      box.setAttribute('role', 'alertdialog');
+      box.style.cssText = 'position:fixed;inset:0;z-index:999;display:grid;place-content:center;gap:14px;padding:24px;text-align:center;background:#101410;color:#f6f3ea;font:600 16px/1.4 system-ui,sans-serif';
+      box.innerHTML = '<b style="font-size:20px">Hey Auto couldn’t load</b><span>The connection dropped while the game was downloading.<br>Check your internet and try again.</span><button style="justify-self:center;padding:12px 26px;border:0;border-radius:12px;background:#f7c600;color:#111;font:800 16px system-ui,sans-serif">Try again</button>';
+      box.querySelector('button').onclick = () => location.reload();
+      document.body.appendChild(box);
+    });
   </script>
 </body>
 </html>

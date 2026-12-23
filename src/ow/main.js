@@ -2,6 +2,7 @@
 // your own auto, energy, petrol and repairs, and progress saved in this browser. Phase 1 of the PRD:
 // one player; the city's clock and weather already come from the city (the same for everyone, set by
 // nobody), so the shared city of Phase 2 can take them over unchanged.
+import { guardContext, blankWatch } from '../gpuguard.js';
 import { roofs } from '../roofs.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -60,11 +61,7 @@ if (TOUCH && params.get('gfx') === null) gfxLevel = Math.max(gfxLevel, 1);
 try { const gl = renderer.getContext(); if (gfxLevel < 2 && !gl.getExtension('EXT_color_buffer_half_float') && !gl.getExtension('EXT_color_buffer_float')) gfxLevel = 2; } catch { /* keep */ }
 // the GPU context was thrown away (low GPU memory, phone or desktop): the screen would stay blue. Save and
 // reload once the tab is visible again.
-canvas.addEventListener('webglcontextlost', (e) => {
-  e.preventDefault(); saveNow();
-  const reload = () => { if (!document.hidden) location.reload(); };
-  setTimeout(reload, 1500); document.addEventListener('visibilitychange', reload);
-});
+guardContext(canvas, { level: () => gfxLevel, beforeReload: () => saveNow(), track: (m) => stats.track('err', { m: `gfx ${m} · ow`.slice(0, 80) }) });
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, viewSize()[0] / viewSize()[1], 0.1, 3000);
@@ -114,6 +111,7 @@ const progress = (p, text) => { ldBar.style.width = `${Math.round(4 + p * 96)}%`
 await Promise.race([Promise.all([document.fonts.load('700 40px "Baloo Chettan 2"', 'ഓ'), document.fonts.load('700 40px "Anek Malayalam"', 'ഓ')]), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
 progress(0.05);
 let data;
+const skiesP = loadSkies(renderer), tukP = loadTukTuk();   // these download alongside the map
 try {
   [data] = await Promise.all([
     loadCityData((p) => progress(0.05 + p * 0.55)),
@@ -129,8 +127,10 @@ if (!settings.quality) settings.quality = TOUCH || /Mobi|Android/i.test(navigato
 const city = new City(scene, data, { low: settings.quality === 'low' });
 const graph = new Graph(city);
 const post = new Post(renderer, scene, camera, { mobile: TOUCH, level: gfxLevel });
+// a blank (one-colour) picture: step the graphics down until there is one (see gpuguard.js)
+const blankCheck = blankWatch(renderer, { level: () => gfxLevel, step: (l) => { gfxLevel = l; post.setLevel(l); }, track: (m) => stats.track('err', { m: `gfx ${m} · ow`.slice(0, 80) }) });
 if (TOUCH) post.maxDpr = 1.25;
-const [skies] = await Promise.all([loadSkies(renderer), loadTukTuk()]);   // the auto model loads alongside the sky
+const [skies] = await Promise.all([skiesP, tukP]);
 scene.environment = skies.clear;
 const vfx = new VFX(scene);
 progress(0.75);
@@ -1216,6 +1216,7 @@ function frame(now) {
   camera.updateMatrixWorld();
   city.cull(camera, scene.fog.far);
   post.render(dt);
+  blankCheck();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

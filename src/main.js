@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { guardContext } from './gpuguard.js';
 import { roofs } from './roofs.js';
 import { gx, lerp, clamp } from './config.js';
 import { buildWorld } from './world.js';
@@ -60,6 +61,7 @@ if (TOUCH) {
   try { saved = localStorage.getItem('heyauto-gfx'); } catch { /* private mode */ }
   const forced = new URLSearchParams(location.search).get('gfx');
   gfx.level = forced !== null ? clamp(+forced || 0, 0, 3) : saved !== null ? clamp(+saved || 0, 0, 3) : /Xclipse|Samsung|Mali-G(5|7)\d|PowerVR/i.test(gfx.gpu) ? 1 : 0;
+  if (TOUCH && forced === null) gfx.level = Math.max(gfx.level, 1);   // phones: no ambient occlusion or MSAA, the safe start (as Open World)
   // the effect chain draws into half-float buffers; a GPU that can't render to them only ever shows garbage
   try { const gl = renderer.getContext(); if (forced === null && gfx.level < 2 && !gl.getExtension('EXT_color_buffer_half_float') && !gl.getExtension('EXT_color_buffer_float')) gfx.level = 2; } catch { /* keep level */ }
   renderer.debug.onShaderError = (gl, program, vs, fs) => {
@@ -77,20 +79,8 @@ function saveGfx(level, why) {
 // the background; desktops with many tabs or a busy GPU). The effect chain and the sky's lighting can't be
 // rebuilt in place (that's the empty blue / blinking screen), so reload the page once the player is looking
 // at it again. If it died while they were playing, it's probably memory: step the graphics down a level first.
-{
-  let lost = false;
-  const reload = () => { if (lost && !document.hidden) location.reload(); };
-  canvas.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
-    lost = true;
-    if (!document.hidden) saveGfx(Math.min(3, gfx.level + 1), 'context lost');
-    else stats.track('err', { m: `gfx context lost in background · ${gfx.gpu}`.slice(0, 80) });
-    setTimeout(reload, 1500);
-  });
-  canvas.addEventListener('webglcontextrestored', reload);
-  document.addEventListener('visibilitychange', reload);
-  window.addEventListener('pageshow', reload);
-}
+// (at most 3 reloads in 3 minutes: after that a "restart in safe mode" button, never a reload loop)
+guardContext(canvas, { level: () => gfx.level, track: (m) => stats.track('err', { m: `gfx ${m} · ${gfx.gpu}`.slice(0, 80) }) });
 // A healthy frame has sky, road, walls and the auto in it; a broken one is (nearly) a single flat colour,
 // sometimes with faint streaks or film grain on top. Sample a grid of small averaged patches and call the
 // frame broken when almost all of them match the middle colour.
@@ -232,15 +222,18 @@ async function fontsReady() {
     ]);
   } catch { /* fall back to system fonts */ }
 }
+// everything downloads at once (it used to go one after another: slow on a phone's connection)
+const humansP = loadHumans().catch((e) => console.warn('Characters failed to load, using simple people', e));
+const skiesP = loadSkies(renderer), tukP = loadTukTuk();
 await fontsReady();
 
 // rigged CC0 townsfolk; if they fail to load the game falls back to the simple box people
-try { await loadHumans(); } catch (e) { console.warn('Characters failed to load, using simple people', e); }
+await humansP;
 const world = buildWorld(scene);
 const post = new Post(renderer, scene, camera, { mobile: TOUCH, level: gfx.level });
 if (TOUCH) post.maxDpr = 1.25;
 const vfx = new VFX(scene);
-const [skies] = await Promise.all([loadSkies(renderer), loadTukTuk()]);   // the auto model loads alongside the sky
+const [skies] = await Promise.all([skiesP, tukP]);
 scene.environment = skies.clear;
 scene.environmentIntensity = CLEAR.env;
 const player = new Player(scene, gx(3) + 1.75, gx(2) + 22, 0);
