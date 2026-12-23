@@ -32,6 +32,7 @@ import { viewSize } from './view.js';
 import './title.js';
 import { pick, RICH_VICTIM, DRIVER_HIT, HONK, PED_HIT, PED_HIT_FOOTPATH, BYSTANDER, NEAR_MISS, ARGUMENT, FISH_CALL, ANNOUNCE, HUMP, DAY_INTRO, driverQuestion, DRIVER_REPLY, SETTLE } from './dialogues.js';
 import { Ask } from './ask.js';
+import { liveCount } from './livecount.js';
 
 const canvas = document.getElementById('game');
 // AA comes from the composer's multisampling, so the default framebuffer stays lean
@@ -328,6 +329,8 @@ function haptic(strength, ms = 180, red = 0) {
 const input = { up: false, down: false, left: false, right: false, brake: false };
 const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'brake' };
 let running = false, paused = false, camMode = 0, raining = false, muted = false, padIndex = 0;
+// how many people are driving right now, at the top of the screen
+const live = liveCount({ playing: () => running });
 const actions = {
   horn: (on) => sound.horn(on),
   camera: () => { camMode = (camMode + 1) % 3; },
@@ -911,6 +914,7 @@ function startShift(env = {}) {
     hud.toast('info', `Auto stand ${mp.code}`, TOUCH ? 'Hold TALK to speak to drivers near you' : 'Hold V to talk · Enter to chat with drivers near you');
   }
   stats.started(settings);
+  live.refresh();
   gfx.checks = 0; gfx.blanks = 0;   // look at the first frames on the road too
   stats.track('day', { k: today }, true);
 }

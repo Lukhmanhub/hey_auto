@@ -11,7 +11,8 @@ const OFF = params.has('notrack') || (!params.has('track') && (!portfolio || nav
 // straight to the game's own host (Cloudflare Pages when built with an absolute base), so its edge sees
 // the player's country, not the portfolio proxy's
 const BASE = import.meta.env.BASE_URL;
-const ENDPOINT = local || BASE.startsWith('http') ? `${BASE}api/t` : 'https://hey-auto.vercel.app/api/t';
+export const API = local || BASE.startsWith('http') ? `${BASE}api/` : 'https://hey-auto.vercel.app/api/';
+const ENDPOINT = `${API}t`;
 
 const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 let visitor = null, returning = false;

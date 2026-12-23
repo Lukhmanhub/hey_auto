@@ -31,6 +31,7 @@ import { FullMap, LAYERS, KIND_NAME } from './fullmap.js';
 import { Law, OWRules } from './law.js';
 import { Police } from '../police.js';
 import { Ask } from '../ask.js';
+import { liveCount } from '../livecount.js';
 import { pick, DRIVER_HIT, driverQuestion, DRIVER_REPLY, SETTLE } from '../dialogues.js';
 import { notice } from '../notice.js';
 import { Save, COLORS, LIGHTS, HORNS, QUOTES, clean } from './save.js';
@@ -239,6 +240,8 @@ city.setWet(wetness);
 const input = { up: false, down: false, left: false, right: false, brake: false };
 const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'brake' };
 let running = false, paused = false, camMode = 0, muted = false;
+// how many people are driving right now, at the top of the screen
+const live = liveCount({ playing: () => running });
 const actions = {
   horn: (on) => horn(on),
   camera: () => { camMode = (camMode + 1) % 3; },
@@ -773,6 +776,7 @@ async function enter() {
   sound.radio.onStatus = (st, info) => { if (st === 'Live') radioNote(`${info.freq} · ${info.name}`, `Live · ${info.genre}`, 'live'); if (st === 'Offline') radioNote(`${info.name} is off air`, 'Tuning to the next station…', 'off'); };
   applySettings();
   stats.started({ quality: settings.quality, lang: settings.lang, scale: 1 });
+  live.refresh();
   stats.track('ow', { k: 'enter' }, true);
   alert(`${homeStand().name} · wait here for a passenger, or drive and take a request`);
   // the first drive: the few keys that matter (once)

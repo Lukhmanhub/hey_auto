@@ -6,7 +6,7 @@ const devApi = {
   name: 'dev-api',
   configureServer(server) {
     server.middlewares.use(async (req, res, next) => {
-      const m = /^(?:\/heyauto)?\/api\/(t|stats)(?:\?|$)/.exec(req.url);
+      const m = /^(?:\/heyauto)?\/api\/(t|stats|live)(?:\?|$)/.exec(req.url);
       if (!m) return next();
       try {
         const mod = await server.ssrLoadModule(`/api/${m[1]}.js`);
