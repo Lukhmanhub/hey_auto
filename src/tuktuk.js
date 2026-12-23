@@ -23,13 +23,17 @@ const GLASS = new Set(['Glass_LP', 'Glass_Sides_LP']);
 let parts = null, tex = null, loading = null;
 export const tuktukReady = () => !!parts;
 
+// the FBX still names its original texture files; we use our own baked atlas, so don't fetch them (no 404s)
+const BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+const noTextures = new THREE.LoadingManager();
+noTextures.setURLModifier((url) => (/\.fbx$/i.test(url) ? url : BLANK));
 export function loadTukTuk() {
   if (loading) return loading;
   if (/[?&]oldauto\b/.test(location.search)) return (loading = Promise.resolve());   // dev: compare with the old auto
   const tl = new THREE.TextureLoader();
   const t = (f, srgb) => new Promise((res, rej) => tl.load(BASE + f, (x) => { x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.anisotropy = 8; res(x); }, undefined, rej));
   loading = Promise.all([
-    new Promise((res, rej) => new FBXLoader().load(BASE + 'tuktuk.fbx', res, undefined, rej)),
+    new Promise((res, rej) => new FBXLoader(noTextures).load(BASE + 'tuktuk.fbx', res, undefined, rej)),
     t('base.jpg', true), t('normal.jpg'), t('orm.jpg'), t('paint.png'),
   ]).then(([fbx, base, normal, orm, paint]) => {
     tex = { base, normal, orm, paint };
