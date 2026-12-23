@@ -12,12 +12,17 @@ const AWAY_MS = 45000;          // a driver who lost signal keeps their spot thi
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 const clean = (s, n) => String(s ?? '').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, n);
 
+// A city room that always has someone in it never restarts, so it would keep running the code it started
+// with. Bump this when the City class changes: new connections then go to fresh rooms on the new code
+// (drivers already in an old room move over the next time they connect).
+const CITY_GEN = 3;
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     // Open World: one shared Kochi for everyone (room 1; 2, 3… only if one fills up)
     const c = /^\/city\/([1-9])(\/peek)?$/.exec(url.pathname);
-    if (c) return env.CITY.get(env.CITY.idFromName(`kochi-${c[1]}`)).fetch(request);
+    if (c) return env.CITY.get(env.CITY.idFromName(`kochi-${CITY_GEN}-${c[1]}`)).fetch(request);
     const m = /^\/stand\/([A-Z0-9]{5})(\/peek)?$/.exec(url.pathname);
     if (!m) return new Response('Hey Auto stand server', { headers: CORS });
     const stub = env.STAND.get(env.STAND.idFromName(m[1]));
