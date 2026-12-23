@@ -196,6 +196,13 @@ export class City {
       me.x = s.x; me.z = s.z; me.s = s; me.k++;
       const str = JSON.stringify(s), far = me.k % FAR_EVERY === 0;
       for (const o of this.members.values()) if (o !== me && (far || Math.hypot(o.x - me.x, o.z - me.z) < NEAR)) this.send(o, str);
+    } else if (m.t === 'chat') {
+      // a line of text, to the drivers around the speaker only; one line a second at most
+      const now = Date.now(), text = clean(m.text, 80);
+      if (!text || now - (me.chatT ?? 0) < 1000) return;
+      me.chatT = now;
+      const str = JSON.stringify({ t: 'chat', from: me.id, text });
+      for (const o of this.members.values()) if (o !== me && Math.hypot(o.x - me.x, o.z - me.z) < VOICE_R) this.send(o, str);
     } else if (m.t === 'ping') this.send(me, '{"t":"pong"}');
     else if (m.t === 'bye') { this.remove(me); try { ws.close(1000, 'bye'); } catch { /* gone */ } }
   }

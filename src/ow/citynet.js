@@ -52,6 +52,13 @@ export class CityNet {
   send(msg) { this.raw(msg); }
   member(id) { return this.roster.get(id); }
   // the drivers who can hear you right now
+  // a line of text to the drivers around you (the server only passes it to those within 150 m)
+  chat(text) {
+    text = String(text || '').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 80);
+    if (!text || !this.online) return null;
+    this.send({ t: 'chat', text });
+    return text;
+  }
   hearers(d = VOICE_TO) { const out = []; for (const r of this.remotes.values()) if (r.seen && performance.now() - r.last < 6000 && this.player && Math.hypot(r.pos.x - this.player.pos.x, r.pos.z - this.player.pos.z) < d) out.push(r.id); return out; }
   // voice goes only to the drivers near you, not the whole city
   flush(end) {
@@ -116,7 +123,14 @@ export class CityNet {
         return;
       }
       case 's': this.remote(m.from)?.push(m); return;
-      case 'v': this.hear(m);
+      case 'v': this.hear(m); return;
+      case 'chat': {
+        const r = this.remotes.get(m.from), who = this.roster.get(m.from);
+        if (!who) return;
+        const text = String(m.text || '').slice(0, 80);
+        if (r) { r.say = text; r.sayUntil = performance.now() + 6500; r.tag.querySelector('.say').textContent = text; }
+        this.emit('chat', who, text, r && this.player ? Math.hypot(r.pos.x - this.player.pos.x, r.pos.z - this.player.pos.z) : Infinity, !!r?.onScreen);
+      }
     }
   }
 
@@ -143,7 +157,7 @@ export class CityNet {
     this.scene.add(root);
     const tag = document.createElement('div');
     tag.className = 'mp-tag';
-    tag.innerHTML = '<i></i><b></b><span class="mic"></span><small></small>';
+    tag.innerHTML = '<i></i><b></b><span class="mic"></span><small></small><q class="say"></q>';
     tag.querySelector('i').style.background = m.color;
     tag.querySelector('b').textContent = m.name;
     this.tags.appendChild(tag);
@@ -201,6 +215,8 @@ export class CityNet {
       v.project(camera);
       const show = r.root.visible && v.z < 1 && dist < 220;
       r.tag.style.opacity = show ? (stale ? 0.5 : 1) : 0;
+      r.onScreen = show;
+      r.tag.classList.toggle('saying', now < (r.sayUntil ?? 0));
       if (show) {
         const sc = Math.max(0.7, Math.min(1, 18 / dist + 0.55));
         r.tag.style.transform = `translate(${((v.x + 1) / 2) * W}px, ${((1 - v.y) / 2) * H}px) translate(-50%, -100%) scale(${sc})`;

@@ -614,6 +614,7 @@ html.touch .pause-card .creator { top: 20px; right: 62px; }
 /* ---- auto stand on phones: talk + chat buttons, a slimmer friends list ---- */
 .t-mp { display: none; }
 html.touch.mp .t-mp { display: block; }
+html.touch.mp #touch .t-horn { left: auto; right: calc(14px + var(--sr, 0px)); bottom: calc(176px + var(--sb)); }   /* TALK and 💬 take its place: the horn goes over the GAS pedal */
 #touch .t-talk { left: calc(14px + var(--sl)); bottom: calc(108px + var(--sb)); width: 78px; height: 52px; border-radius: 16px; gap: 0; align-content: center; }
 #touch .t-talk svg { width: 20px; height: 20px; }
 #touch .t-talk span { font-size: 10px; font-weight: 800; letter-spacing: 0.12em; line-height: 1; margin-top: 2px; pointer-events: none; }

@@ -269,6 +269,33 @@ cityNet.on('mic', (st, who) => {
   if (st === 'blocked') note('info', `${who?.name ?? 'A driver'} is talking`, TOUCH ? 'Tap the screen to hear them' : 'Click or press any key to hear them');
 });
 $('mic-x').addEventListener('click', () => { $('mic-help').hidden = true; });
+// text chat: Enter (or 💬 on a phone), type, Enter to send; it shows over your auto to the drivers near you
+cityNet.on('chat', (who, text, dist, onScreen) => {
+  if (!running || dist > 150) return;
+  sound.pop?.();
+  if (!onScreen) note('info', who.name, text);   // their auto is behind you: say it in a note instead
+});
+const chatBox = $('chatbox'), chatIn = $('chat-in');
+function openChat(on) {
+  if (on && (!running || paused || mapOpen || !cityNet.online)) return;
+  chatBox.hidden = !on;
+  if (on) { for (const k in input) input[k] = false; chatIn.value = ''; chatIn.focus(); } else chatIn.blur();
+}
+function sendChat() {
+  const text = cityNet.chat(chatIn.value);
+  openChat(false);
+  if (!text) return;
+  const n = cityNet.hearers(150).length;
+  note('info', 'You', n ? `${text} · ${n} driver${n > 1 ? 's' : ''} near you` : `${text} · nobody near enough to read it`);
+}
+chatIn.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter') sendChat();
+  if (e.key === 'Escape') openChat(false);
+});
+$('chat-send').addEventListener('click', sendChat);
+chatIn.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== chatIn) chatBox.hidden = true; }, 150));
+document.querySelector('[data-ow-chat]').addEventListener('pointerdown', (e) => { e.preventDefault(); openChat(chatBox.hidden); });
 $('mic-try').addEventListener('click', async () => {
   const r = await cityNet.askMic();
   if (r.ok) { $('mic-help').hidden = true; note('info', 'Microphone on', TOUCH ? 'Hold TALK to speak' : 'Hold V to speak'); }
@@ -298,6 +325,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') unstickT = performance.now();
   if (e.code === 'KeyH') horn(true);
   if (e.code === 'KeyV') cityNet.talk(true);
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); openChat(true); }
   if (e.code === 'KeyC') actions.camera();
   if (e.code === 'KeyE') acceptRide();
   if (e.code === 'KeyX') rides.decline();
