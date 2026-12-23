@@ -250,6 +250,16 @@ export class FullMap {
     const wp = this.ctx.waypoint?.();
     if (wp) pin(wp.x, wp.z, '#ffffff', null);
     if (this.ctx.help.mesh) { const hp = this.ctx.help.mesh.position; pin(hp.x, hp.z, '#ffffff', this.ctx.help.name); }
+    // the other players in the city, with their names
+    for (const o of this.ctx.others?.() ?? []) {
+      const [u, v] = this.toScreen(o.x, o.z);
+      if (u < -30 || v < -30 || u > this.w + 30 || v > this.h + 30) continue;
+      g.save(); g.translate(u, v); g.rotate(-o.h + Math.PI);
+      g.fillStyle = o.color; g.strokeStyle = '#111'; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(0, 4); g.lineTo(-8, 8); g.closePath(); g.fill(); g.stroke();
+      g.restore();
+      this.tag(g, u, v - 22, o.name, o.color);
+    }
     const pl = this.ctx.player, [px, py] = this.toScreen(pl.pos.x, pl.pos.z);
     g.save(); g.translate(px, py); g.rotate(-pl.heading + Math.PI);
     g.fillStyle = 'rgba(247,198,0,0.25)'; g.beginPath(); g.arc(0, 0, 22, 0, 7); g.fill();

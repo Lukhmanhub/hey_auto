@@ -32,6 +32,7 @@ import { FullMap, LAYERS, KIND_NAME } from './fullmap.js';
 import { Law, OWRules } from './law.js';
 import { Police } from '../police.js';
 import { Ask } from '../ask.js';
+import { CityNet } from './citynet.js';
 import { liveCount } from '../livecount.js';
 import { pick, DRIVER_HIT, driverQuestion, DRIVER_REPLY, SETTLE } from '../dialogues.js';
 import { notice } from '../notice.js';
@@ -249,7 +250,12 @@ const input = { up: false, down: false, left: false, right: false, brake: false 
 const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'brake' };
 let running = false, paused = false, camMode = 0, muted = false;
 // how many people are driving right now, at the top of the screen
-const live = liveCount({ playing: () => running });
+// one shared Kochi: everyone in Open World drives in the same city (see citynet.js)
+const cityNet = new CityNet(scene, {
+  onJoin: (who) => { if (running) note('info', `${who.name} is driving in Kochi`, 'Their name is over their auto and on the map'); },
+  onLeave: (who) => { if (running) note('info', `${who.name} left the city`, ''); },
+});
+const live = liveCount({ playing: () => running, count: () => cityNet.count, label: 'driving in Kochi' });
 const actions = {
   horn: (on) => horn(on),
   camera: () => { camMode = (camMode + 1) % 3; },
@@ -284,6 +290,7 @@ let mapOpen = false, waypoint = null, wpT = 0;
 const wpBeam = rides.beam('#ffffff');   // the end of your route, in the world
 const fmap = new FullMap($('fm-canvas'), { law,
   city, graph, player, rides, help,
+  others: () => cityNet.others,
   home: () => homeStand(),
   tired: () => D.energy < TUNE.lowEnergy,
   route: () => waypoint?.route,
@@ -692,6 +699,17 @@ function drawMap(dt) {
   if (rides.riding) pin(rides.ride.dest.x, rides.ride.dest.z, '#2fd36c');
   if (help.mesh) pin(help.mesh.position.x, help.mesh.position.z, '#ffffff');
   if (waypoint) pin(waypoint.place.x, waypoint.place.z, '#ffffff');
+  // the other players: an arrow in their colour, their name under it (only the ones on this map)
+  mx.font = '800 11px "Baloo Chettan 2", sans-serif'; mx.textAlign = 'center'; mx.textBaseline = 'top';
+  for (const o of cityNet.others) {
+    const [u, v] = toMap(o.x, o.z);
+    if (Math.hypot(u - W / 2, v - W / 2) > W / 2 - 8) continue;
+    mx.save(); mx.translate(u, v); mx.rotate(player.heading - o.h);   // the same heading as yours points up
+    mx.fillStyle = o.color; mx.strokeStyle = '#111'; mx.lineWidth = 2;
+    mx.beginPath(); mx.moveTo(0, -8); mx.lineTo(6, 6); mx.lineTo(0, 3); mx.lineTo(-6, 6); mx.closePath(); mx.fill(); mx.stroke();
+    mx.restore();
+    mx.lineWidth = 3; mx.strokeStyle = 'rgba(0,0,0,.8)'; mx.strokeText(o.name, u, v + 9); mx.fillStyle = o.color; mx.fillText(o.name, u, v + 9);
+  }
   // you
   mx.fillStyle = '#fff'; mx.strokeStyle = '#111'; mx.lineWidth = 2.5;
   mx.beginPath(); mx.moveTo(W / 2, W / 2 - 13); mx.lineTo(W / 2 + 9, W / 2 + 10); mx.lineTo(W / 2, W / 2 + 5); mx.lineTo(W / 2 - 9, W / 2 + 10); mx.closePath(); mx.fill(); mx.stroke();
@@ -786,6 +804,7 @@ async function enter() {
   city.warm(player.pos, 300);
   hudEl.hidden = false;
   running = true;
+  cityNet.start(D.name, D.auto.color);
   sound.start();
   sound.setRain(raining);
   sound.radio.tune(0);
@@ -822,7 +841,7 @@ document.querySelectorAll('.ow-tabs button').forEach((b) => b.addEventListener('
   document.querySelectorAll('[data-pane]').forEach((s) => { s.hidden = s.dataset.pane !== b.dataset.tab; });
 }));
 function syncPause() {
-  swatches($('ps-colors'), () => D.auto.color, (id) => { D.auto.color = id; rebuildAuto(); saveNow(); });
+  swatches($('ps-colors'), () => D.auto.color, (id) => { D.auto.color = id; rebuildAuto(); saveNow(); cityNet.identity(D.name, id); });
   $('ps-board').value = D.auto.board || '';
   $('ps-quote').value = QUOTES.includes(D.auto.quote) ? '' : D.auto.quote;
   const qs = $('ps-quotes'); qs.textContent = '';
@@ -1147,6 +1166,12 @@ let last = performance.now(), fitTick = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  if (running) {
+    // the other players keep moving (and see you) even with the map open or the game paused
+    const bump = cityNet.update(dt, player, camera, { riding: rides.riding, live: !paused && !mapOpen });
+    if (bump) { sound.crash(bump.impact); shake = Math.min(0.6, shake + bump.impact * 0.03); note('warn', `You bumped into ${bump.who.name}`, 'Another driver in the city'); }
+    if (mapOpen && cityNet.online) fmap.dirty = true;
+  }
   if (running && mapOpen) { if (fmap.dirty) fmap.draw(); requestAnimationFrame(frame); last = now; return; }
   if (running && !paused) step(dt);
   else if (running && paused) { city.update(player.pos, 2); }

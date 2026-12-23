@@ -15,6 +15,9 @@ const clean = (s, n) => String(s ?? '').replace(/[<>\u0000-\u001f]/g, '').trim()
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Open World: one shared Kochi for everyone (room 1; 2, 3… only if one fills up)
+    const c = /^\/city\/([1-9])(\/peek)?$/.exec(url.pathname);
+    if (c) return env.CITY.get(env.CITY.idFromName(`kochi-${c[1]}`)).fetch(request);
     const m = /^\/stand\/([A-Z0-9]{5})(\/peek)?$/.exec(url.pathname);
     if (!m) return new Response('Hey Auto stand server', { headers: CORS });
     const stub = env.STAND.get(env.STAND.idFromName(m[1]));
@@ -125,5 +128,76 @@ export class Stand {
     if (this.hostId === me.id) this.hostId = (this.members.find((m) => !m.away) ?? this.members[0]).id;   // the stand carries on
     this.broadcast({ t: 'left', id: me.id, name: me.name });
     this.pushRoster();
+  }
+}
+
+// ---------- Open World: the shared city ----------
+// Everyone who opens Open World drives in the same Kochi. The room only relays where each auto is: every
+// update to the drivers within NEAR metres, and one in FAR_EVERY to the rest (enough for the map). Each
+// driver's own game keeps its money, rides and save; nothing here is trusted beyond a name and a colour.
+const CITY_MAX = 60;
+const NEAR = 600, FAR_EVERY = 5;
+const CITY_AWAY_MS = 15000;
+const PAINTS = new Set(['yellow', 'green', 'black', 'sky', 'red', 'white']);   // src/ow/save.js COLORS
+const TAGS = ['#f7c600', '#4fc3f7', '#ff7a59', '#8bdc65', '#d39cff', '#ff6fae', '#5ee0c8', '#ffb74d'];
+const num = (v, lim) => { const n = Number(v); return Number.isFinite(n) ? Math.max(-lim, Math.min(lim, Math.round(n * 100) / 100)) : 0; };
+
+export class City {
+  constructor(state) { this.state = state; this.members = new Map(); this.n = 0; }
+  roster() { return [...this.members.values()].map((m) => ({ id: m.id, name: m.name, color: m.color, paint: m.paint, away: !!m.away })); }
+  send(m, s) { if (m.ws && !m.away) try { m.ws.send(s); } catch { /* closing */ } }
+  broadcast(msg, exceptId) { const s = JSON.stringify(msg); for (const m of this.members.values()) if (m.id !== exceptId) this.send(m, s); }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const live = [...this.members.values()].filter((m) => !m.away).length;
+    if (url.pathname.endsWith('/peek')) return Response.json({ drivers: live, max: CITY_MAX }, { headers: CORS });
+    if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426, headers: CORS });
+    const id = clean(url.searchParams.get('id'), 24);
+    const name = clean(url.searchParams.get('name'), 14) || 'Driver';
+    const paint = PAINTS.has(url.searchParams.get('paint')) ? url.searchParams.get('paint') : 'yellow';
+    const [client, server] = Object.values(new WebSocketPair());
+    server.accept();
+    const refuse = (code) => { server.send(JSON.stringify({ t: 'err', code })); server.close(4000, code); return new Response(null, { status: 101, webSocket: client }); };
+    if (!id) return refuse('bad');
+    let me = this.members.get(id);
+    if (me) { clearTimeout(me.awayTimer); try { me.ws?.close(4001, 'replaced'); } catch { /* gone */ } me.ws = server; me.away = false; me.name = name; me.paint = paint; }
+    else {
+      if (this.members.size >= CITY_MAX) return refuse('full');
+      me = { id, name, paint, color: TAGS[this.n++ % TAGS.length], ws: server, away: false, x: 0, z: 0, k: 0, s: null };
+      this.members.set(id, me);
+    }
+    // where everyone is right now, so a newcomer sees them at once
+    server.send(JSON.stringify({ t: 'welcome', you: { id, color: me.color }, roster: this.roster(), states: [...this.members.values()].filter((m) => m.s && m.id !== id).map((m) => ({ ...m.s, from: m.id })) }));
+    this.broadcast({ t: 'joined', who: { id, name: me.name, color: me.color, paint: me.paint } }, id);
+    server.addEventListener('message', (e) => this.onMessage(me, server, e.data));
+    const gone = () => this.onClose(me, server);
+    server.addEventListener('close', gone);
+    server.addEventListener('error', gone);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  onMessage(me, ws, raw) {
+    if (me.ws !== ws || typeof raw !== 'string' || raw.length > 600) return;
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (m.t === 's') {
+      // only numbers we understand go on; positions are clamped to the map's size
+      const s = { t: 's', x: num(m.x, 20000), z: num(m.z, 20000), h: num(m.h, 100), v: num(m.v, 60), p: m.p ? 1 : 0, from: me.id };
+      me.x = s.x; me.z = s.z; me.s = s; me.k++;
+      const str = JSON.stringify(s), far = me.k % FAR_EVERY === 0;
+      for (const o of this.members.values()) if (o !== me && (far || Math.hypot(o.x - me.x, o.z - me.z) < NEAR)) this.send(o, str);
+    } else if (m.t === 'ping') this.send(me, '{"t":"pong"}');
+    else if (m.t === 'bye') { this.remove(me); try { ws.close(1000, 'bye'); } catch { /* gone */ } }
+  }
+  onClose(me, ws) {
+    if (me.ws !== ws || !this.members.has(me.id)) return;
+    me.away = true; me.ws = null;
+    me.awayTimer = setTimeout(() => this.remove(me), CITY_AWAY_MS);
+  }
+  remove(me) {
+    clearTimeout(me.awayTimer);
+    if (!this.members.delete(me.id)) return;
+    this.broadcast({ t: 'left', id: me.id, name: me.name });
   }
 }

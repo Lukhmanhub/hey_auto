@@ -18,19 +18,22 @@ html.touch .live-count { top: 4px; font-size: 11px; padding: 3px 10px 2px 8px; }
 @media (prefers-reduced-motion: reduce) { .live-count i { animation: none; } }
 `;
 
-export function liveCount({ playing = () => false } = {}) {
+// count(): a number to show instead of asking /api/live (Open World's shared city knows exactly who's in it)
+export function liveCount({ playing = () => false, count = null, label = 'playing live' } = {}) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const el = document.createElement('div');
   el.className = 'live-count'; el.hidden = true; el.setAttribute('role', 'status');
-  el.innerHTML = '<i></i><span><b></b> playing live</span>';
+  el.innerHTML = `<i></i><span><b></b> ${label}</span>`;
   document.body.appendChild(el);
   let n = null, timer = 0;
   const show = () => {
+    const c = count?.();
+    if (c != null) n = c;
     if (n === null) { el.hidden = true; return; }
     const v = Math.max(n, playing() ? 1 : 0);
     el.hidden = v < 1;
     el.querySelector('b').textContent = v;
-    el.setAttribute('aria-label', `${v} ${v === 1 ? 'person' : 'people'} playing live`);
+    el.setAttribute('aria-label', `${v} ${v === 1 ? 'person' : 'people'} ${label}`);
   };
   const ask = async () => {
     clearTimeout(timer);
@@ -44,6 +47,7 @@ export function liveCount({ playing = () => false } = {}) {
     }
     timer = setTimeout(ask, 60000);
   };
+  if (count) { setInterval(show, 2000); show(); return { refresh: show }; }   // no server poll needed
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ask(); });
   ask();
   return { refresh: show };

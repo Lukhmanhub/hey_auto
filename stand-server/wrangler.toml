@@ -7,6 +7,14 @@ compatibility_date = "2026-09-01"
 name = "STAND"
 class_name = "Stand"
 
+[[durable_objects.bindings]]
+name = "CITY"
+class_name = "City"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Stand"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["City"]
