@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Bucket, paint, FONT_PAINT } from './util.js';
 import { humansReady, createHuman } from './humans.js';
+import { tuktukReady, tuktukPlayer, tuktukWhole, livery, TUK } from './tuktuk.js';
+export { tuktukReady };
 
 export const vcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05 });
 export const vcShiny = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.25 });
@@ -141,7 +143,74 @@ export const randomPlate = (r = Math.random) => `KL ${String(1 + Math.floor(r() 
 // Player auto: separate meshes so we can spin wheels, steer, and see through the windscreen.
 // opt (Open World's own auto): body / trim colours, the back-canopy quote, the plate, and an LED strip colour.
 // Called with no options it builds exactly the auto Normal and Multiplayer have always had.
+// the modelled TukTuk (src/tuktuk.js), wearing the same quote, plate, lamps and touches as the classic one
+function makeTukAuto(opt) {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  // Kochi livery: black body, yellow trim (or the driver's own colours in Open World)
+  const t = tuktukPlayer(...livery(opt.body, opt.trim));
+  body.add(t.body, t.glass);
+  const frontPivot = new THREE.Group(); frontPivot.position.set(0, 0, TUK.frontAxle.z);
+  t.front.position.y = TUK.frontAxle.y; t.fork.position.y = TUK.frontAxle.y;
+  frontPivot.add(t.front, t.fork);
+  root.add(frontPivot, t.rear);
+  const back = autoBackDecals(opt.quote ?? 'ചുംബിക്കല്ലേ മുത്തേ, വാടകക്ക് ആണ്', opt.plate ?? 'KL 07 AU 4321');
+  body.add(tukBackDecals(back));
+  let led = null;
+  if (opt.led) {
+    led = new THREE.MeshStandardMaterial({ color: '#111', emissive: opt.led, emissiveIntensity: 1.6 });
+    for (const sx of [-0.7, 0.7]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 2.2), led); m.position.set(sx, 1.8, -0.15); body.add(m); }
+  }
+  // dashboard deity and the rosary from the mirror
+  const extra = new Bucket();
+  extra.add(Cyl(0.05, 0.06, 0.04, 10), '#c99a2e', 0.3, 1.02, 1.0);
+  extra.add(new THREE.SphereGeometry(0.035, 8, 6), '#d4a017', 0.3, 1.11, 1.0);
+  extra.add(new THREE.SphereGeometry(0.02, 6, 4), '#ff6f00', 0.27, 1.16, 1.02);
+  for (let k = 0; k < 9; k++) extra.add(new THREE.SphereGeometry(0.012, 5, 4), '#7b3f00', -0.2 + Math.sin(k / 8 * Math.PI) * 0.05, 1.62 - k * 0.022, 1.05);
+  body.add(extra.mesh(vcMat));
+  const db = new Bucket();
+  seatedFigure(db, '#9ec5e8', '#7a4a2c', 0, 0.78, 0.45);
+  const driver = db.mesh(vcMat);
+  body.add(driver);
+  const indicators = {};
+  for (const side of [1, -1]) {
+    const mat = new THREE.MeshStandardMaterial({ color: '#7a4a00', emissive: '#ffa000', emissiveIntensity: 0, roughness: 0.4 });
+    indicators[side > 0 ? 'left' : 'right'] = mat;
+    for (const [x, y, z, w, d] of [[side * 0.63, 0.6, -1.285, 0.07, 0.03], [side * 0.42, 1.0, 1.38, 0.07, 0.04]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), mat); m.position.set(x, y, z); body.add(m);
+    }
+  }
+  const headlight = new THREE.SpotLight('#ffe2a8', 0, 32, 0.62, 0.85, 1.6);
+  headlight.position.set(0, 1.0, 1.4); headlight.target.position.set(0, 0, 12);
+  body.add(headlight, headlight.target);
+  return { root, body, frontPivot, wheels: [t.front, t.rear], driver, glass: t.glass, headlight, indicators, led, paint: t.mat.userData.paint, seat: new THREE.Vector3(0.22, 0.13, -0.62), seatY: 0.13, tuk: true };   // bench top 0.63 m
+}
+
+// the back decals sit a little forward on the TukTuk (its back panel is at z −1.267); the KL plate covers its own
+export function tukBackDecals(back) {
+  back.position.set(0, 0, 0.055);
+  back.children[1].position.set(0, 0.44, -1.33);
+  return back;
+}
+// a traffic auto in the TukTuk body, with its driver
+// Near: the TukTuk model (~20k triangles) with its driver. Beyond 40 m the simple auto in the same colours
+// stands in, so a jam of thirty autos doesn't cost millions of triangles.
+export function tukTrafficAuto(body, trim) {
+  const near = new THREE.Group();
+  near.add(tuktukWhole(...livery(body, trim)));
+  const b = new Bucket();
+  seatedFigure(b, pickShirt(body + trim), '#7a4a2c', 0, 0.67, 0.27);
+  const d = new THREE.Mesh(cached(`tukdrv${body}${trim}`, () => b.merge()), vcMat); d.castShadow = true;
+  near.add(d);
+  const far = new THREE.Mesh(autoGeometry(body, trim), vcMat); far.castShadow = true;
+  const lod = new THREE.LOD();
+  lod.addLevel(near, 0, 2);
+  lod.addLevel(far, 40, 2);
+  return lod;
+}
+
 export function makePlayerAuto(opt = {}) {
+  if (tuktukReady() && !opt.classic) return makeTukAuto(opt);
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);

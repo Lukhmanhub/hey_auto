@@ -18,6 +18,7 @@ These ship today, but their source and licence aren't recorded in the repo:
 
 - `public/posters/01.jpg` … `10.jpg`, `public/posters/political/`, `public/posters/real-ads/`
 - `public/billboards/upi.png`
+- `public/models/tuktuk/` (TukTuk.fbx and its textures, supplied as TukTuk.fbx + Textures.rar). Changed: the nine 4096 px texture tiles baked into one 2048 px atlas, and paint masks added so the panel colours can change (`scripts/build-tuktuk.py`, `src/tuktuk.js`)
 
 ## Redesign placeholders
 

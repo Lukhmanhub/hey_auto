@@ -2,7 +2,7 @@
 // They keep left, follow whoever is in front (you included), take turns through junctions, and only exist
 // within a few hundred metres of the player, so the whole city costs the same as one neighbourhood.
 import * as THREE from 'three';
-import { carGeometry, busGeometry, scooterGeometry, autoGeometry, tempoGeometry, goodsAutoGeometry, vcMat, autoBackDecals, AUTO_NAMES, randomPlate, policeGeometry, policeExtras } from '../models.js';
+import { carGeometry, busGeometry, scooterGeometry, autoGeometry, tempoGeometry, goodsAutoGeometry, vcMat, autoBackDecals, AUTO_NAMES, randomPlate, policeGeometry, policeExtras, tuktukReady, tukTrafficAuto, tukBackDecals } from '../models.js';
 import { vehicleLights } from '../traffic.js';
 import { mulberry32 } from '../config.js';
 
@@ -43,17 +43,18 @@ export class OWTraffic {
   }
   makeMesh(type) {
     const r = this.r;
-    let geo;
+    let geo, cols;
     if (type === 'car') geo = carGeometry(CAR_COLORS[Math.floor(r() * CAR_COLORS.length)]);
-    else if (type === 'auto') { const [a, b] = AUTO_COLORS[Math.floor(r() * AUTO_COLORS.length)]; geo = autoGeometry(a, b); }
+    else if (type === 'auto') { cols = AUTO_COLORS[Math.floor(r() * AUTO_COLORS.length)]; geo = autoGeometry(...cols); }
     else if (type === 'scooter') { const [a, b] = SCOOTER[Math.floor(r() * SCOOTER.length)]; geo = scooterGeometry(a, b); }
     else if (type === 'tempo') geo = tempoGeometry(r() < 0.5 ? '#1565c0' : '#c62828');
     else if (type === 'goods') geo = goodsAutoGeometry();
     else if (type === 'police') geo = policeGeometry();
     else { const [a, b, k] = BUSES[Math.floor(r() * BUSES.length)]; geo = busGeometry(a, b, k); }
-    const m = new THREE.Mesh(geo, vcMat);
+    const tuk = type === 'auto' && tuktukReady();
+    const m = tuk ? tukTrafficAuto(...cols) : new THREE.Mesh(geo, vcMat);
     m.castShadow = true;
-    if (type === 'auto') m.add(autoBackDecals(AUTO_NAMES[Math.floor(r() * AUTO_NAMES.length)], randomPlate(r)));
+    if (type === 'auto') { const d = autoBackDecals(AUTO_NAMES[Math.floor(r() * AUTO_NAMES.length)], randomPlate(r)); m.add(tuk ? tukBackDecals(d) : d); }
     if (type === 'police') { const x = policeExtras(); m.add(x); m.userData.bar = x.userData.bar; }
     m.add(vehicleLights({ type, halfLen: TYPES[type].halfLen }));
     return m;

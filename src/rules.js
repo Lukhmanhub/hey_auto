@@ -52,7 +52,7 @@ export class Rules {
 
     // keep left on two-way roads, respect one-ways
     let wrongSide = false, wrongWay = false;
-    if (info && !info.junction && moving) {
+    if (info && !info.junction && moving && !this.excuse?.(x, z)) {   // going round a roadblock is no offence
       const along = info.axis === 'z' ? f.z * v : f.x * v;
       const s = Math.sign(along);
       if (Math.abs(along) > 1.2) {

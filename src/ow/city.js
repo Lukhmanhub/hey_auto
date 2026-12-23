@@ -9,6 +9,7 @@ import { vcMat, palmGeometry, shadeTreeGeometry, bananaGeometry, autoGeometry } 
 import { mulberry32 } from '../config.js';
 import { Posters } from '../posters.js';
 import { PARTIES, wallSlogan } from '../prints.js';
+import { billboardKit, billboardAt, BOARD, BOARD_COUNT } from '../billboards.js';
 
 export const RANK = { primary: 5, primary_link: 4, secondary: 4, secondary_link: 3, tertiary: 3, tertiary_link: 2, unclassified: 2, residential: 1, living_street: 0, service: 0 };
 const CHUNK = 128;
@@ -143,7 +144,7 @@ function kerala() {
 // pastes into a chunk's own bucket using a set's atlas (same maths as Posters.add)
 function posterLayer(P, bucket) {
   return {
-    count: P.count, spots: [],
+    count: P.count, spots: [], bucket,
     add(x, y, z, nx, nz, w, h, idx, worn, tilt = 0) {
       const [px, py] = P.cell(idx % P.count, worn), W = P.canvas.width, H = P.canvas.height;
       const u0 = px / W, u1 = (px + P.cw) / W, v1 = 1 - py / H, v0 = 1 - (py + P.ch) / H;
@@ -464,7 +465,7 @@ export class City {
       this.buildRoads(g, cd, lod);
       this.buildBuildings(g, cd, mulberry32(seed), lod);
       this.buildPlaces(g, cd, k);
-      if (lod === 0 && !this.low) this.buildKerala(g, cd, mulberry32(seed + 2));
+      if (lod === 0 && !this.low) this.buildKerala(g, cd, mulberry32(seed + 2), k);
       if (!this.low) this.buildTrees(g, i, j, mulberry32(seed + 1), lod);
       for (const b of cd.buildings) ch.top = Math.max(ch.top, b.h + 6);
       if (!this.low) ch.top = Math.max(ch.top, 17);   // palms
@@ -645,7 +646,7 @@ export class City {
   // road, painted party slogans on house walls, big flex on the blank upper walls of taller buildings, and
   // strings of party flags along the bigger roads. All of it sits on walls or high above the footpath, so
   // nothing new stands in the road and nothing needs a collider.
-  buildKerala(g, cd, rnd) {
+  buildKerala(g, cd, rnd, key) {
     const K = kerala();
     const buckets = { films: new Bucket(), politics: new Bucket(), ads: new Bucket() };
     const layers = Object.fromEntries(Object.entries(buckets).map(([k, b]) => [k, posterLayer(K.sets[k].P, b)]));
@@ -712,6 +713,71 @@ export class City {
     }
     if (!flags.empty) g.add(flags.mesh(K.flagMat, { cast: false, receive: false }));
     if (wire.length) { const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)); g.add(new THREE.LineSegments(wg, K.wireMat)); }
+    this.buildHoardings(g, cd, rnd, key, K);
+  }
+
+  // The town's big roadside hoardings, here too: the QR unipole boards (a Malayalam joke + the UPI QR) beside
+  // the main roads, angled at the traffic coming up on the left, and two-sided flex hoardings on steel legs
+  // (party and ad prints, the same ones the town uses) beside the smaller roads. At most one of each per chunk,
+  // set back on open ground behind the footpath, clear of buildings, water, other roads and each other.
+  buildHoardings(g, cd, rnd, key, K) {
+    cd.boards = [];
+    const open = (pts) => pts.every(([x, z]) => {
+      if (this.buildingAt(x, z) || this.inWater(x, z)) return false;
+      const r = this.nearestRoad(x, z, 12);
+      if (r && r.d < r.e.half + (r.e.fp ? FOOT_W : 0) + 0.6) return false;
+      return !this.dynamic.some((o) => Math.abs(o.x - x) < o.r + 2 && Math.abs(o.z - z) < o.r + 2);
+    });
+    const footprint = (x, z, nx, nz, w, vs) => {
+      const tx = nz, tz = -nx, pts = [];
+      for (let u = -w / 2 - 0.3; u <= w / 2 + 0.31; u += 1.2) for (const v of vs) pts.push([x + tx * u + nx * v, z + tz * u + nz * v]);
+      return pts;
+    };
+    const kinds = [
+      { min: 2, chance: 0.75, w: BOARD.W, vs: [-1.3, -0.4, 0.5, 1.6], back: 4.2, qr: true },
+      { min: 1, chance: 0.4, w: 4, vs: [-0.6, 0.6], back: 2.2, qr: false },
+    ];
+    const kit = billboardKit(vcMat), frames = new Bucket();
+    const layers = { politics: posterLayer(K.sets.politics.P, new Bucket()), ads: posterLayer(K.sets.ads.P, new Bucket()), films: posterLayer(K.sets.films.P, new Bucket()) };
+    for (const kd of kinds) {
+      if (rnd() > kd.chance) continue;
+      const roads = cd.roads.filter((r) => r.e.rank >= kd.min && !r.e.br);
+      for (let attempt = 0; attempt < 10 && roads.length; attempt++) {
+        const { e, k0, k1 } = roads[Math.floor(rnd() * roads.length)];
+        const a = e.p[k0], b = e.p[k1], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (L < kd.w + 10) continue;
+        const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, side = rnd() < 0.5 ? 1 : -1;
+        const px = uz * side, pz = -ux * side;                       // out from the road
+        const S = e.half + (e.fp ? FOOT_W : 0) + kd.back, t = (0.25 + rnd() * 0.5) * L;
+        const x = a[0] + ux * t + px * S, z = a[1] + uz * t + pz * S;
+        if (cd.boards.some((o) => Math.hypot(o.x - x, o.z - z) < 30)) continue;
+        // the QR board faces the drivers who have it on their left, toed in at them; the flex faces the road
+        const dx = -pz, dz = px;
+        const nx = kd.qr ? -dx * Math.cos(BOARD.ANGLE) - px * Math.sin(BOARD.ANGLE) : -px;
+        const nz = kd.qr ? -dz * Math.cos(BOARD.ANGLE) - pz * Math.sin(BOARD.ANGLE) : -pz;
+        if (!open(footprint(x, z, nx, nz, kd.w, kd.vs))) continue;
+        if (kd.qr) {
+          g.add(billboardAt(kit, Math.floor(rnd() * BOARD_COUNT), x, z, nx, nz));
+          this.dynamic.push({ x: x - nx * 0.8, z: z - nz * 0.8, r: 0.5, tag: 'pole', chunk: key });
+        } else {
+          const tx = nz, tz = -nx, ry = Math.atan2(nx, nz);
+          for (const sg of [-1.3, 1.3]) {
+            frames.add(new THREE.BoxGeometry(0.22, 7.6, 0.22), '#6e6e6e', x + tx * sg, 3.8, z + tz * sg);
+            this.dynamic.push({ x: x + tx * sg, z: z + tz * sg, r: 0.2, tag: 'pole', chunk: key });
+          }
+          frames.add(new THREE.BoxGeometry(3.8, 5.1, 0.14), '#2a2a2a', x, 5.05, z, 0, ry, 0);
+          frames.add(new THREE.BoxGeometry(3.8, 0.1, 0.5), '#444', x, 7.65, z, 0, ry, 0);
+          const roll = rnd(), set = roll < 0.4 ? 'politics' : roll < 0.8 ? 'ads' : 'films';
+          const [pw, ph] = set === 'films' ? [3.5, 4.9] : [3.7, 4.6], P = layers[set], i0 = Math.floor(rnd() * P.count);
+          P.add(x + nx * 0.09, 5.05, z + nz * 0.09, nx, nz, pw, ph, i0, false);
+          P.add(x - nx * 0.09, 5.05, z - nz * 0.09, -nx, -nz, pw, ph, (i0 + 1 + Math.floor(rnd() * (P.count - 1))) % P.count, false);
+        }
+        cd.boards.push({ x, z, r: kd.w / 2 + 2 });
+        break;
+      }
+    }
+    for (const [k, P] of Object.entries(layers)) if (!P.bucket.empty) { const m = new THREE.Mesh(P.bucket.merge(), K.sets[k].mat); m.receiveShadow = true; g.add(m); }
+    if (!frames.empty) g.add(frames.mesh(vcMat));
   }
 
   // Coconut palms, a few shade trees and banana plants in the gaps
@@ -723,6 +789,7 @@ export class City {
       const r = this.nearestRoad(x, z, 12);
       if (r && r.d < r.e.half + (r.e.fp ? FOOT_W + 1.2 : 1.8)) continue;
       if (this.buildingNear(x, z, 2.2) || this.inWater(x, z)) continue;
+      if (this.cdata.get(`${i},${j}`)?.boards?.some((o) => Math.hypot(o.x - x, o.z - z) < o.r)) continue;
       const k = rnd(); let kind = k < 0.62 ? (rnd() < 0.5 ? 0 : rnd() < 0.5 ? 1 : 2) : k < 0.8 ? 3 : 4;
       const a = rnd() * 6.28, sc = 0.85 + rnd() * 0.35;
       // far away: every palm shares one shape and the small banana plants are left out (2 draws, not 5)
@@ -954,7 +1021,7 @@ export class City {
   }
 
   setWet(w) { this.mats.setWet(w); }
-  setNight(n) { this.mats.setNight(n); }
+  setNight(n) { this.mats.setNight(n); billboardKit(vcMat).setNight(n); }
 }
 
 // Calls fn(a, b, s0) for each sub-segment of edge points [k0, k1] that lies between distances ta and tb

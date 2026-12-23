@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { makePerson } from '../models.js';
 import { passengerName } from '../hud.js';
-import { pick, ASK, THANKS, MEH, ANGRY, LATE, PAX_VIOLATION } from '../dialogues.js';
+import { pick, ASK, THANKS, MEH, ANGRY, LATE, PAX_VIOLATION, paxQuestion, PAX_REPLY, changeQuestion, CHANGE_REPLY } from '../dialogues.js';
 
 export const FARE = { base: 30, baseKm: 1.5, perKm: 15, night: 1.5 };
 export const fareFor = (km, night) => Math.round((FARE.base + Math.max(0, km - FARE.baseKm) * FARE.perKm) * (night ? FARE.night : 1));
@@ -89,8 +89,12 @@ export class Rides {
     } else if (this.state === 'pickup') {
       const r = this.ride, d = Math.hypot(r.spot.x - pl.pos.x, r.spot.z - pl.pos.z);
       r.pax.anim?.hail?.(d < 60);
-      if (d < 6 && sp < 1.5) this.board();
+      if (d < 6 && sp < 1.5) this.askPax();
       if (d > 700) { this.events.push({ type: 'pax-left' }); this.clear(); }
+    } else if (this.state === 'asking') {
+      const r = this.ride, p = r.pax.group.position;
+      r.pax.group.rotation.y = Math.atan2(pl.pos.x - p.x, pl.pos.z - p.z);
+      if (Math.hypot(p.x - pl.pos.x, p.z - pl.pos.z) > 16) { this.ask?.cancel('pax'); this.state = 'pickup'; this.pickBeam.visible = true; }   // drove off: they wait
     } else if (this.state === 'boarding') {
       const r = this.ride; r.boardT -= dt;
       const seat = pl.m.body.localToWorld(pl.m.seat.clone());
@@ -100,7 +104,7 @@ export class Rides {
       const r = this.ride;
       r.time += dt;
       r.km = Math.max(0, (pl.odo - r.odo0) / 1000);
-      r.fare = fareFor(r.km, ctx.night);
+      r.fare = r.fixed || fareFor(r.km, ctx.night) + (r.luggage ?? 0);
       r.case?.update?.(r, dt);
       const d = Math.hypot(r.dest.x - pl.pos.x, r.dest.z - pl.pos.z);
       r.left = d;
@@ -141,6 +145,38 @@ export class Rides {
     this.scene.add(pax.group);
     this.ride = { spot: { x: side.x, z: side.z }, dest: dest.place, route: dest.route, pax, name: passengerName(pax.female), est: fareFor(dest.route.len / 1000, ctx.night), rating: 5, time: 0, stand: stand.name, case: null };
     this.events.push({ type: 'say', line: pick(STAND_HELLO), who: this.ride.name });
+    this.state = 'pickup';
+    setTimeout(() => { if (this.state === 'pickup' && this.ride?.stand) this.askPax(); }, 1600);
+  }
+  // before getting in they ask you something, and you answer with one of two replies
+  askPax() {
+    const r = this.ride;
+    this.state = 'asking';
+    this.pickBeam.visible = false;
+    r.pax.anim?.hail?.(false);
+    if (!this.ask) return this.agree({ kind: 'go' }, 0);
+    const d = { name: r.dest.name, short: r.dest.name, shortMl: r.dest.name };
+    const q = paxQuestion(d, r.est);
+    this.ask.ask({ key: 'pax', who: `Passenger · ${r.name}`, line: q.line, choices: q.choices, def: q.def, time: 14,
+      onPick: (i) => { if (this.state === 'asking' && this.ride === r) this.agree(q, i); } });
+  }
+  agree(q, i) {
+    const r = this.ride;
+    if ((q.kind === 'go' || q.kind === 'load') && i === 1) {
+      // you said no: they walk off to find another auto
+      const f = this.player.forward?.() ?? { x: 0, z: 1 };
+      r.pax.anim?.walk?.(1.2);
+      r.pax.group.rotation.y = Math.atan2(-f.x, -f.z);
+      this.walkers.push({ p: r.pax, fx: -f.x, fz: -f.z, t: 6 });
+      this.events.push({ type: 'say', line: pick(PAX_REPLY.declined), who: r.name });
+      this.events.push({ type: 'refused', ride: r });
+      r.pax = null;
+      this.clear(); this.timer = 6 + Math.random() * 6;
+      return;
+    }
+    if (q.kind === 'fixed') { if (i === 0) { r.fixed = q.deal; r.reply = PAX_REPLY.deal; } else r.reply = PAX_REPLY.meter; }
+    if (q.kind === 'hurry') { r.hurry = i === 0; r.reply = i === 0 ? PAX_REPLY.hurry : PAX_REPLY.steady; }
+    if (q.kind === 'load') { r.luggage = 20; r.reply = PAX_REPLY.load; }
     this.board();
   }
   board() {
@@ -158,12 +194,12 @@ export class Rides {
     r.pax.group.rotation.set(0, 0, 0);
     if (r.pax.anim) { r.pax.group.position.y = pl.m.seatY; r.pax.anim.sit(Math.random() < 0.5); }
     r.odo0 = pl.odo; r.km = 0; r.fare = fareFor(0, false); r.time = 0;
-    r.eta = (r.route.len / 7.5) * 1.35 + 20;
+    r.eta = ((r.route.len / 7.5) * 1.35 + 20) * (r.hurry ? 0.72 : 1);
     const d = { name: r.dest.name, short: r.dest.name, shortMl: r.dest.name };
     this.dropBeam.position.set(r.dest.x, 0, r.dest.z); this.dropBeam.visible = true;
     this.state = 'riding';
     this.events.push({ type: 'board', ride: r });
-    this.events.push({ type: 'say', line: pick(ASK)(d), who: r.name });
+    this.events.push({ type: 'say', line: r.reply ?? pick(ASK)(d), who: r.name });
   }
   // the ride's GPS route from where the auto is now
   reroute() { if (this.ride) this.ride.gps = this.graph.route(this.player.pos.x, this.player.pos.z, this.state === 'riding' ? this.ride.dest.x : this.ride.spot.x, this.state === 'riding' ? this.ride.dest.z : this.ride.spot.z); return this.ride?.gps; }
@@ -182,15 +218,29 @@ export class Rides {
     this.ride.rating -= 0.3;
     if (Math.random() < 0.5) this.events.push({ type: 'say', line: PAX_VIOLATION.bump, who: this.ride.name });
   }
-  arrive(ctx) {
-    const r = this.ride, pl = this.player;
+  arrive(ctx, quiet) {
+    const r = this.ride;
     r.case?.end?.(r);
+    const fare = Math.max(r.fare, fareFor(0, ctx.night));
+    // sometimes they have no change and ask you to round it down
+    if (!quiet && this.ask && !r.fixed && fare >= 40 && Math.random() < 0.3) {
+      const q = changeQuestion(fare);
+      this.state = 'paying';
+      this.ask.ask({ key: 'pay', who: `Passenger · ${r.name}`, line: q.line, choices: q.choices, def: 0, time: 12,
+        onPick: (i) => { if (this.ride === r) i === 0 ? this.payout(ctx, q.less, 0.5, CHANGE_REPLY.kind) : this.payout(ctx, fare, -0.5, CHANGE_REPLY.full); } });
+      return;
+    }
+    this.payout(ctx, fare, 0);
+  }
+  payout(ctx, fare, rate, reply) {
+    const r = this.ride, pl = this.player;
     const late = r.time > r.eta;
     if (late) r.rating -= 1;
+    r.rating += rate;
     const rating = Math.max(1, Math.min(5, Math.round(r.rating * 2) / 2));
-    const fare = Math.max(r.fare, fareFor(0, ctx.night));
-    const tip = rating >= 4.5 ? Math.round((5 + fare * 0.12 + Math.random() * 10) / 5) * 5 : rating >= 4 ? 5 : 0;
-    const line = late ? LATE : rating >= 4.5 ? pick(THANKS) : rating >= 3 ? pick(MEH) : pick(ANGRY);
+    let tip = reply ? 0 : rating >= 4.5 ? Math.round((5 + fare * 0.12 + Math.random() * 10) / 5) * 5 : rating >= 4 ? 5 : 0;
+    if (tip && r.hurry && !late) tip = Math.max(20, tip * 2);   // you said you'd hurry, and you did
+    const line = reply ?? (late ? LATE : rating >= 4.5 ? pick(THANKS) : rating >= 3 ? pick(MEH) : pick(ANGRY));
     // the passenger gets down on the kerb side and walks off
     r.pax.group.parent?.remove(r.pax.group);
     r.pax.group.userData.pax = false;
@@ -220,7 +270,8 @@ export class Rides {
   }
   // when the auto is towed or the player leaves: a passenger on board gets off and pays what's on the meter
   abandon(ctx) {
-    if (this.state === 'riding') { this.ride.rating = 1; this.arrive(ctx); return; }
+    if (this.state === 'riding' || this.state === 'paying') { this.ask?.cancel('pay'); this.ride.rating = 1; this.arrive(ctx, true); return; }
+    this.ask?.cancel('pax');
     this.clear();
   }
 }

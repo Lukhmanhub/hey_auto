@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { N, B, gx, hasFootpath, edgeAllowed } from './config.js';
 import { makePerson, poseWalk, poseSeated } from './models.js';
-import { ASK, THANKS, MEH, ANGRY, LATE, PAX_VIOLATION, pick } from './dialogues.js';
+import { THANKS, MEH, ANGRY, LATE, PAX_VIOLATION, pick, paxQuestion, PAX_REPLY, changeQuestion, CHANGE_REPLY } from './dialogues.js';
 import { passengerName } from './hud.js';
 
 const HOUSES = [
@@ -153,7 +153,46 @@ export class Missions {
   get fare() {
     // Meter shows "real" km (town is compressed 1:5): ₹30 minimum for 1.5 km, then ₹15/km
     const km = (this.meter * 5) / 1000;
-    return Math.round((30 + Math.max(0, km - 1.5) * 15) * (this.fareMult ?? 1) * (this.nightMult ?? 1));   // hartal ×2, night charge ×1.5 after 10 pm
+    if (this.fixed) return this.fixed;   // agreed at the kerb: no meter
+    return Math.round((30 + Math.max(0, km - 1.5) * 15) * (this.fareMult ?? 1) * (this.nightMult ?? 1)) + (this.luggage ?? 0);   // hartal ×2, night charge ×1.5 after 10 pm
+  }
+  // what the meter will roughly show for a trip of `len` metres
+  estimate(len) { return Math.round((30 + Math.max(0, (len * 5) / 1000 - 1.5) * 15) * (this.fareMult ?? 1) * (this.nightMult ?? 1)); }
+
+  // at the kerb the passenger asks before getting in; you answer with one of two replies
+  askPax() {
+    this.dest = this.chooseDestination();
+    this.fixed = 0; this.luggage = 0; this.hurry = false; this.reply = null; this.deal = undefined;
+    this.state = 'asking';
+    if (!this.ask) return;
+    this.refreshRoute(this.dest);
+    const q = paxQuestion(this.dest, this.estimate(this.routeLen), this.r);
+    this.ask.ask({ key: 'pax', who: `Passenger · ${this.paxInfo.name}`, line: q.line, choices: q.choices, def: q.def, time: 14,
+      onPick: (i) => { if (this.state === 'asking') this.answer(q, i); } });
+  }
+  answer(q, i) {
+    this.deal = i;
+    if (q.kind === 'go' && i === 1) return this.refuse();
+    if (q.kind === 'load' && i === 1) return this.refuse();
+    if (q.kind === 'fixed') { if (i === 0) { this.fixed = q.deal; this.reply = PAX_REPLY.deal; } else this.reply = PAX_REPLY.meter; }
+    if (q.kind === 'hurry') { this.hurry = i === 0; this.reply = i === 0 ? PAX_REPLY.hurry : PAX_REPLY.steady; }
+    if (q.kind === 'load') { this.luggage = 20; this.reply = PAX_REPLY.load; }
+    this.state = 'boarding'; this.timer = q.kind === 'load' ? 2 : 1.1;
+    this.boardFrom = this.pax.group.position.clone();
+    this.events.push({ type: 'agreed', kind: q.kind, choice: i });
+  }
+  // you said no: they walk off to find another auto
+  refuse() {
+    const p = this.pax, pl = this.player;
+    p.anim?.hail(false);
+    const f = pl.forward();
+    this.walkers.push({ p, t: 6, fx: -f.x, fz: -f.z });
+    p.group.rotation.y = Math.atan2(-f.x, -f.z);
+    this.say(pick(PAX_REPLY.declined));
+    this.events.push({ type: 'refused' });
+    this.pax = null; this.dest = null; this.route = null;
+    this.setMarker(null);
+    this.state = 'cooldown'; this.timer = 3;
   }
   get meterKm() { return (this.meter * 5) / 1000; }
 
@@ -192,10 +231,15 @@ export class Missions {
       else { p.armR.rotation.x = -2.6 + Math.sin(t * 7) * 0.35; p.armR.rotation.z = Math.sin(t * 7) * 0.2; }
       if (d < 25) p.group.rotation.y = Math.atan2(pl.pos.x - this.spot.x, pl.pos.z - this.spot.z);
       if (this.routeT <= 0) { this.refreshRoute(this.spot); this.routeT = 0.5; }
-      if (d < 7 && speed < 1.4) {
-        this.state = 'boarding'; this.timer = 1.1;
-        this.boardFrom = p.group.position.clone();
-      }
+      if (d < 7 && speed < 1.4) this.askPax();
+      return;
+    }
+    if (this.state === 'asking') {
+      const d = Math.hypot(pl.pos.x - this.spot.x, pl.pos.z - this.spot.z);
+      this.pax.anim?.hail(false);
+      this.pax.group.rotation.y = Math.atan2(pl.pos.x - this.spot.x, pl.pos.z - this.spot.z);
+      if (!this.ask && this.deal === undefined) this.answer({ kind: 'go' }, 0);   // no question card: they just get in
+      if (d > 16) { this.ask?.cancel('pax'); this.state = 'pickup'; this.dest = null; }   // drove off: they wait for you again
       return;
     }
 
@@ -214,13 +258,12 @@ export class Missions {
         if (p.anim) { p.group.position.y = pl.m.seatY; p.anim.sit(Math.random() < 0.5); }
         p.group.rotation.set(0, 0, 0);
         poseSeated(p);
-        this.dest = this.chooseDestination();
         this.state = 'riding';
         this.meter = 0; this.tripRating = 5; this.tripViolations = 0; this.late = false;
         this.refreshRoute(this.dest);
-        this.timeLeft = this.timeTotal = Math.round(this.routeLen / 7 + 25);
+        this.timeLeft = this.timeTotal = Math.round((this.routeLen / 7 + 25) * (this.hurry ? 0.72 : 1));
         this.setMarker(this.dest, '#3ee07a');
-        this.say(pick(ASK)(this.dest));
+        if (this.reply) this.say(this.reply);
         this.events.push({ type: 'board' });
         this.lastPos = pl.pos.clone();
       }
@@ -245,7 +288,9 @@ export class Missions {
 
   // the auto has broken down with someone in the back: they get out and find another auto, no fare
   abandon() {
-    if (this.state !== 'riding' || !this.pax) return false;
+    if (this.state === 'asking') { this.ask?.cancel('pax'); this.state = 'pickup'; this.dest = null; return false; }
+    if (this.state === 'paying') this.ask?.cancel('pay');
+    if ((this.state !== 'riding' && this.state !== 'paying') || !this.pax) return false;
     const pl = this.player, p = this.pax;
     pl.m.body.remove(p.group);
     const side = new THREE.Vector3(Math.cos(pl.heading), 0, -Math.sin(pl.heading)), f = pl.forward();
@@ -261,16 +306,29 @@ export class Missions {
   }
 
   dropOff() {
-    const pl = this.player;
     const fare = this.fare;
+    // sometimes they have no change and ask you to round it down
+    if (this.ask && !this.fixed && fare >= 40 && this.r() < 0.3) {
+      const q = changeQuestion(fare);
+      this.state = 'paying';
+      this.ask.ask({ key: 'pay', who: `Passenger · ${this.paxInfo.name}`, line: q.line, choices: q.choices, def: 0, time: 12,
+        onPick: (i) => i === 0 ? this.settle(q.less, 0.5, CHANGE_REPLY.kind) : this.settle(fare, -0.5, CHANGE_REPLY.full) });
+      return;
+    }
+    this.settle(fare, 0);
+  }
+  settle(fare, rate, reply) {
+    const pl = this.player;
+    this.tripRating = Math.max(1, Math.min(5, this.tripRating + rate));
     const rating = Math.round(this.tripRating * 2) / 2;
     let tip = 0;
-    if (rating >= 4.5 && !this.late) tip = 10 + Math.round(this.r() * 4) * 5;
+    if (rating >= 4.5 && !this.late && !reply) tip = 10 + Math.round(this.r() * 4) * 5;
+    if (tip && this.hurry) tip = Math.max(20, tip * 2);   // you said you'd hurry, and you did
     this.cash += fare + tip;
     this.fares += fare + tip;
     this.trips++;
     this.ratings.push(rating);
-    this.events.push({ type: 'paid', fare, tip, rating, dest: this.dest.name, line: pick(rating >= 4.5 ? THANKS : rating >= 3 ? MEH : ANGRY) });
+    this.events.push({ type: 'paid', fare, tip, rating, dest: this.dest.name, line: reply ?? pick(rating >= 4.5 ? THANKS : rating >= 3 ? MEH : ANGRY) });
 
     // passenger hops out and walks off
     const p = this.pax;
@@ -283,7 +341,7 @@ export class Missions {
     this.scene.add(p.group);
     this.walkers.push({ p, t: 6, fx: f.x, fz: f.z });
 
-    this.pax = null; this.dest = null; this.route = null;
+    this.pax = null; this.dest = null; this.route = null; this.fixed = 0; this.luggage = 0; this.hurry = false;
     this.setMarker(null);
     this.state = 'cooldown'; this.timer = 2.5;
   }

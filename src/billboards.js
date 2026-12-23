@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { gx, B as BLOCK, LANDMARKS, N, HALF, METRO_LINE, CANAL_ROW, ONE_WAY_ROWS, ONE_WAY_COLS } from './config.js';
 
 // Eight big unipole hoardings, each with a classic Malayalam auto-stand joke and the UPI QR
@@ -243,4 +244,61 @@ function wrap(x, text, maxW) {
 function roundRect(x, X, Y, w, h, r) {
   x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r);
   x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath();
+}
+
+// ---------- the same hoardings for Open World ----------
+// Open World builds its streets chunk by chunk, so it asks for one board at a time. Every board of one
+// print shares that print's face material (8 textures in all, the UPI QR drawn once it loads), and the
+// steel is merged per board into one vertex-coloured mesh: 3 draws a board (steel, face, lamps).
+let KIT = null;
+export const BOARD_COUNT = BOARDS.length;
+export const BOARD = { W, H, BASE, ANGLE };
+export function billboardKit(vcMat) {
+  if (KIT) return KIT;
+  const lampMat = new THREE.MeshStandardMaterial({ color: '#222', emissive: '#fff2c8', emissiveIntensity: 0 });
+  const faces = BOARDS.map((b) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = CW; canvas.height = CH;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    draw(canvas.getContext('2d'), b, null);
+    return { canvas, tex, b, mat: new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.12, roughness: 0.7 }) };
+  });
+  const qr = new Image();
+  qr.crossOrigin = 'anonymous';
+  qr.onload = () => { for (const fc of faces) { draw(fc.canvas.getContext('2d'), fc.b, qr); fc.tex.needsUpdate = true; } };
+  qr.src = `${import.meta.env.BASE_URL}billboards/upi.png`;
+  // steel, frame and footing in one geometry (local +z = the face normal, origin at the face's foot)
+  const MH = BASE + H - 0.4, cy = BASE + H / 2;
+  const st = new (class { constructor() { this.parts = []; } add(geo, col, x, y, z, rx = 0) { const g = geo; g.rotateX(rx); g.translate(x, y, z); const c = new THREE.Color(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let k = 0; k < n; k++) c.toArray(a, k * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); this.parts.push(g); } })();
+  const steel = '#6f7275', back = '#3a3c3e', concrete = '#a19d94';
+  st.add(new THREE.BoxGeometry(1.3, 0.35, 1.3), concrete, 0, 0.17, -0.8);
+  st.add(new THREE.CylinderGeometry(0.3, 0.38, MH, 14), steel, 0, MH / 2, -0.8);
+  st.add(new THREE.BoxGeometry(0.9, H - 0.6, 0.9), steel, 0, cy, -0.75);
+  for (const by of [BASE + 0.6, BASE + H - 0.6]) st.add(new THREE.BoxGeometry(W, 0.24, 0.3), steel, 0, by, -0.35);
+  for (const sx of [-W / 2 + 0.3, -W / 6, W / 6, W / 2 - 0.3]) st.add(new THREE.BoxGeometry(0.14, H, 0.14), steel, sx, cy, -0.27);
+  st.add(new THREE.BoxGeometry(W + 0.3, H + 0.3, 0.2), back, 0, cy, -0.1);
+  st.add(new THREE.BoxGeometry(W, 0.06, 0.8), steel, 0, BASE - 0.28, 0.35);
+  for (const sx of [-W / 2 + 0.4, 0, W / 2 - 0.4]) st.add(new THREE.BoxGeometry(0.07, 0.07, 0.95), steel, sx, BASE - 0.34, 0.35);
+  for (const sx of [-2.4, 0, 2.4]) st.add(new THREE.BoxGeometry(0.05, 0.05, 0.75), steel, sx, BASE - 0.28, 1.1);
+  const lamps = [-2.4, 0, 2.4].map((sx) => new THREE.BoxGeometry(0.4, 0.14, 0.26).rotateX(0.7).translate(sx, BASE - 0.22, 1.5));
+  const face = new THREE.PlaneGeometry(W, H).translate(0, cy, 0.015);
+  KIT = {
+    steel: mergeGeometries(st.parts.map((g) => (g.index ? g.toNonIndexed() : g))),
+    lamps: mergeGeometries(lamps), face, faces, lampMat, vcMat,
+    setNight(n) { for (const fc of faces) fc.mat.emissiveIntensity = 0.12 + n * 0.45; lampMat.emissiveIntensity = n * 2.5; },
+  };
+  return KIT;
+}
+// one hoarding, print `i`, standing at (x, z) and facing (nx, nz)
+export function billboardAt(kit, i, x, z, nx, nz) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = Math.atan2(nx, nz);
+  const s = new THREE.Mesh(kit.steel, kit.vcMat); s.castShadow = true; s.receiveShadow = true;
+  const f = new THREE.Mesh(kit.face, kit.faces[i % kit.faces.length].mat);
+  const l = new THREE.Mesh(kit.lamps, kit.lampMat);
+  for (const m of [s, f, l]) m.userData.shared = true;   // shared geometry: a dropped chunk mustn't dispose it
+  g.add(s, f, l);
+  return g;
 }

@@ -68,6 +68,7 @@ export function buildProps(ctx) {
     ['ലയൺസ് ക്ലബ്ബ് കലൂർ', 'Bus shelter donated 2019', '#0d47a1', '#ffd54f'],
   ];
   let shelters = 0;
+  const shelterSpots = [];
   for (let i = 0; i < N && shelters < 6; i++) for (let j = 0; j < N && shelters < 6; j++) {
     if (blockKind(i, j) !== 'town' || prand() > 0.28) continue;
     const x = gx(i) + 21, z = gx(j) + 6.9, sp = SPONSORS[shelters % SPONSORS.length];
@@ -79,6 +80,7 @@ export function buildProps(ctx) {
     col.add(x - 2.3, z + 1.05, x + 2.3, z + 1.3, 'wall');
     standing(x - 0.8, z + 0.3, Math.PI, '');
     if (prand() < 0.6) standing(x + 1.0, z + 0.4, Math.PI - 0.4, 'kid');
+    shelterSpots.push({ x, z, i, j });
     shelters++;
   }
 
@@ -326,7 +328,7 @@ export function buildProps(ctx) {
   for (const g of Object.values(groups)) { g.visible = false; scene.add(g); }
 
   return {
-    humps, groups, people, setNight,
+    humps, groups, people, setNight, shelters: shelterSpots,
     update(t, dt) { for (const u of updates) u(t, dt); },
   };
 }

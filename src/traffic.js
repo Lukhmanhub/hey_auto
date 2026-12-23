@@ -3,7 +3,7 @@ import { N, B, LANE, gx, edgeAllowed, mulberry32 } from './config.js';
 import {
   carGeometry, busGeometry, scooterGeometry, autoGeometry, vcMat, autoBackDecals, AUTO_NAMES, randomPlate,
   busDecals, BUS_NAMES, conductorGeometry, elephantGeometry, cowGeometry, fishCycleGeometry, ambassadorGeometry,
-  tempoGeometry, goodsAutoGeometry, schoolVanGeometry, jeepGeometry, miniGeometry, benzGeometry, vcPaint, policeGeometry, policeExtras,
+  tempoGeometry, goodsAutoGeometry, tuktukReady, tukTrafficAuto, tukBackDecals, schoolVanGeometry, jeepGeometry, miniGeometry, benzGeometry, vcPaint, policeGeometry, policeExtras,
 } from './models.js';
 import { roadInfo } from './rules.js';
 import { PARTIES } from './prints.js';
@@ -84,22 +84,29 @@ export function vehicleLights(c, { pool: withPool = true } = {}) {
   const two = sx > 0;
   for (const x of two ? [-sx, sx] : [0]) {
     const h = new THREE.Mesh(lightGeo, HEAD); h.position.set(x, y, z); g.add(h);
-    const halo = new THREE.Sprite(HALO); halo.position.set(x, y, z + 0.08); halo.scale.setScalar(two ? 1.1 : 0.9); g.add(halo);
+    const halo = new THREE.Sprite(HALO); halo.position.set(x, y, z + 0.08); halo.scale.setScalar(two ? 1.1 : 0.9); halo.userData.glow = true; g.add(halo);
   }
   // tail lights are always a pair, at the outer corners
   const tw = two ? sx : c.type === 'scooter' ? 0.12 : 0.5, ty = Math.min(y, 0.9);
   for (const tx of [-tw, tw]) {
     const t = new THREE.Mesh(lightGeo, TAIL); t.position.set(tx, ty, -z); g.add(t);
-    const th = new THREE.Sprite(TAILHALO); th.position.set(tx, ty, -z - 0.06); th.scale.setScalar(0.5); g.add(th);
+    const th = new THREE.Sprite(TAILHALO); th.position.set(tx, ty, -z - 0.06); th.scale.setScalar(0.5); th.userData.glow = true; g.add(th);
   }
   // light pool on the road: width/length depend on the vehicle; it starts at the bumper
   const pool = new THREE.Mesh(poolGeo, POOL);
   const len = c.type === 'scooter' ? 9 : c.type === 'auto' || c.type === 'goods' ? 10 : 14;
+  pool.userData.glow = true;
   pool.scale.set(two ? sx * 2 + 2.6 : 2.6, 1, len); pool.position.set(0, 0.04, z); pool.rotation.y = Math.PI; pool.renderOrder = 2;
   if (withPool) g.add(pool);
   return g;
 }
 
+// the main roads carry the rush: Banerji Road, MG Road, Market Road · Broadway, Sahodaran Ayyappan Road, Rajaji Road
+const CORR_V = new Set([3, 4, 6]), CORR_H = new Set([2, 3, 6]);
+const corridor = (ai, aj, bi, bj) => (ai === bi ? CORR_V.has(ai) : CORR_H.has(aj));
+const laneKey = (a, b) => `${a[0]},${a[1]}>${b[0]},${b[1]}`;
+const KEEP = new Set(['police', 'elephant', 'jeep', 'cow', 'fish', 'mini', 'benz']);   // on the road whatever the hour
+export { laneKey };
 const neighbors = (i, j) => [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]].filter(([a, b]) => a >= 0 && a <= N && b >= 0 && b <= N);
 const key = (n) => `${n[0]},${n[1]}`;
 
@@ -110,11 +117,16 @@ export class Traffic {
     this.occ = new Map();
     this.signalAt = new Map(world.signals.map((s) => [`${s.i},${s.j}`, s]));
     this.r = mulberry32(77);
-    const mix = [...Array(11).fill('car'), ...Array(9).fill('auto'), ...Array(7).fill('scooter'), ...Array(5).fill('bus'),
-      'taxi', 'taxi', 'tempo', 'tempo', 'goods', 'goods', 'van', 'fish', 'fish', 'cow', 'cow', 'cow', 'jeep', 'jeep', 'police', 'police', 'police'];
+    this.closures = [];     // lanes partly shut: roadblocks, a bus at a stop, a procession
+    this.extra = [];        // people on the carriageway (set by the crowd)
+    this.stops = [];        // bus stops (set by the crowd)
+    this.share = 1;
+    // a Kochi rush: roughly two and a half times the old town traffic, most of it on the main roads
+    const mix = [...Array(40).fill('car'), ...Array(36).fill('auto'), ...Array(30).fill('scooter'), ...Array(16).fill('bus'),
+      ...Array(8).fill('taxi'), ...Array(7).fill('tempo'), ...Array(7).fill('goods'), ...Array(5).fill('van'), 'fish', 'fish', 'cow', 'cow', 'cow', 'jeep', 'jeep', 'police', 'police', 'police'];
     for (const type of mix) this.spawn(type, avoid);
     // scooter swarms: packs of four riding two abreast, weaving a little, sticking with their leader
-    for (let n = 0; n < 6; n++) {
+    for (let n = 0; n < 14; n++) {
       const lead = this.spawn('scooter', avoid);
       if (!lead) continue;
       lead.slot = 0.45; lead.weave = this.r() * 6; lead.pack = [];
@@ -125,10 +137,15 @@ export class Traffic {
     ['#d81b60', '#1e88e5', '#f2c94c'].forEach((parasol, k) => this.spawn('elephant', null, { loop, k, parasol }));
     for (const [type, road] of Object.entries(RECKLESS)) this.spawn(type, null, { loop: shuttle(road), k: 0, reckless: true });
     this.all = this.cars;
+    for (const c of this.all) { c.rk = this.r(); c.keep = KEEP.has(c.type) || !!c.reckless || !!c.loop; }
     this.setDay('normal');
   }
 
   setNight(n) {
+    // halos and road pools only exist after dark: in daylight they're black and cost a draw call each
+    const lit = n > 0.02;
+    if (this && lit !== this.lit) { this.lit = lit;   // (Open World calls this with no traffic, for the shared lamp materials only)
+      for (const c of this.all) c.mesh.traverse((o) => { if (o.userData.glow) o.visible = lit; }); }
     HEAD.color.setRGB(3 * n + 0.15, 2.8 * n + 0.14, 2.2 * n + 0.12);
     TAIL.color.setRGB(2.2 * n + 0.25, 0.08, 0.06);
     HALO.color.setRGB(1.6 * n, 1.5 * n, 1.3 * n);
@@ -145,10 +162,27 @@ export class Traffic {
       if (c.reckless) { c.active = true; c.mesh.visible = true; continue; }
       if (kind === 'hartal' && !['cow', 'fish'].includes(c.type)) on = r() < 0.12;        // shutters down, roads empty
       if (kind === 'monsoon' && c.type === 'fish') on = false;
-      c.active = on; c.mesh.visible = on;
+      c.dayOn = on;
     }
-    this.cars = this.all.filter((c) => c.active);
+    this.reconcile(true);
     this.occ.clear();
+  }
+  // how busy the hour is (0..1): vehicles join or leave the roads only out of the player's sight
+  setShare(s) { this.share = s; }
+  reconcile(force, player) {
+    let changed = false;
+    for (const c of this.all) {
+      const want = c.dayOn !== false && (c.keep || c.rk < this.share);
+      if (want === c.active) continue;
+      if (!force && player && (c.pos.distanceTo(player.pos) < 170 || c.ext)) continue;
+      c.active = want; c.mesh.visible = want; changed = true;
+      if (!want) { this.occ.get(key(c.b))?.delete(c); this.endDwell(c); c.passing = null; c.side = 0; this.scene.remove(c.mesh); }
+    }
+    if (changed || force) this.cars = this.all.filter((c) => c.active);
+  }
+  endDwell(c) {
+    if (c.closure) { const k = this.closures.indexOf(c.closure); if (k >= 0) this.closures.splice(k, 1); c.closure = null; }
+    c.dwell = 0;
   }
 
   spawn(type, avoid, opts = {}) {
@@ -170,15 +204,16 @@ export class Traffic {
         const nb = neighbors(ai, aj).filter(([bi, bj]) => edgeAllowed(ai, aj, bi, bj));
         if (!nb.length) continue;
         const [bi, bj] = nb[Math.floor(r() * nb.length)];
+        if (!corridor(ai, aj, bi, bj) && r() > 0.15) continue;
         this.setLane(c, [ai, aj], [bi, bj]);
         c.s = 3 + r() * (c.laneLen - 14);
       }
       this.place(c);
       if (!opts.loop && !opts.follow && avoid && c.pos.distanceTo(avoid) < 30) continue;
-      if (!opts.loop && !opts.follow && this.cars.some((o) => o.pos.distanceTo(c.pos) < 14)) continue;
+      if (!opts.loop && !opts.follow && this.cars.some((o) => o.pos.distanceTo(c.pos) < 8.5)) continue;
       let geo;
       if (type === 'car') geo = carGeometry(CAR_COLORS[Math.floor(r() * CAR_COLORS.length)]);
-      else if (type === 'auto') { const [a, b] = AUTO_COLORS[Math.floor(r() * AUTO_COLORS.length)]; geo = autoGeometry(a, b); }
+      else if (type === 'auto') { const [a, b] = AUTO_COLORS[Math.floor(r() * AUTO_COLORS.length)]; c.cols = [a, b]; geo = autoGeometry(a, b); }
       else if (type === 'scooter') { const [a, b] = SCOOTER[Math.floor(r() * SCOOTER.length)]; geo = scooterGeometry(a, b); }
       else if (type === 'taxi') geo = ambassadorGeometry(r() < 0.5 ? '#f4f1e8' : '#111111');
       else if (type === 'tempo') geo = tempoGeometry(r() < 0.5 ? '#1565c0' : '#c62828');
@@ -192,7 +227,8 @@ export class Traffic {
       else if (type === 'mini') geo = miniGeometry();
       else if (type === 'benz') geo = benzGeometry();
       else { const [a, b, k] = BUSES[Math.floor(r() * BUSES.length)]; geo = busGeometry(a, b, k); c.gov = k; c.cols = [a, b]; }
-      c.mesh = new THREE.Mesh(geo, c.reckless ? vcPaint : vcMat);
+      if (type === 'auto' && tuktukReady()) { c.mesh = tukTrafficAuto(...c.cols); c.tuk = true; }
+      else c.mesh = new THREE.Mesh(geo, c.reckless ? vcPaint : vcMat);
       if (c.reckless) c.mesh.rotation.order = 'YXZ';   // heading last, so pitch and roll stay the car's own
       c.mesh.castShadow = true;
       if (!['cow', 'elephant', 'fish'].includes(type)) c.mesh.add(vehicleLights(c));
@@ -201,7 +237,7 @@ export class Traffic {
         c.mesh.add(busDecals(c.gov ? 'കെ.ആർ.ടി.സി' : BUS_NAMES[Math.floor(r() * BUS_NAMES.length)], c.gov ? ['#f2c200', '#7a0a0a'] : [c.cols[1], c.cols[0]], c.gov));
         if (!c.gov) { const cd = new THREE.Mesh(conductorGeometry(), vcMat); cd.position.set(1.3, 0.2, 3.9); cd.rotation.y = Math.PI / 2; c.mesh.add(cd); }
       }
-      if (type === 'auto') c.mesh.add(autoBackDecals(AUTO_NAMES[1 + Math.floor(r() * (AUTO_NAMES.length - 1))], randomPlate(r)));
+      if (type === 'auto') { const d = autoBackDecals(AUTO_NAMES[1 + Math.floor(r() * (AUTO_NAMES.length - 1))], randomPlate(r)); c.mesh.add(c.tuk ? tukBackDecals(d) : d); }
       if (!c.reckless) c.max *= 0.85 + r() * 0.3;
       if (opts.follow) c.max = opts.follow.max * (0.97 + r() * 0.06);
       this.scene.add(c.mesh);
@@ -218,7 +254,8 @@ export class Traffic {
     const lx = fz, lz = -fx;                              // keep left
     c.start = [gx(a[0]) + fx * TURN_IN + lx * LANE, gx(a[1]) + fz * TURN_IN + lz * LANE];
     c.laneLen = B - 2 * TURN_IN;
-    c.s = 0; c.state = 'lane'; c.next = null;
+    c.lk = laneKey(a, b);
+    c.s = 0; c.state = 'lane'; c.next = null; c.passing = null;
     c.heading = Math.atan2(fx, fz);
   }
 
@@ -237,6 +274,9 @@ export class Traffic {
     if (!opts.length) opts = [c.a];
     // prefer going straight a little more often
     const straight = opts.find((n) => Math.sign(n[0] - bi) === c.f[0] && Math.sign(n[1] - bj) === c.f[1]);
+    // most traffic keeps to the main roads, so that's where the queues build
+    const main = opts.filter((n) => corridor(bi, bj, n[0], n[1]));
+    if (main.length && this.r() < 0.85) { c.next = straight && main.includes(straight) && this.r() < 0.7 ? straight : main[Math.floor(this.r() * main.length)]; return; }
     c.next = straight && this.r() < 0.45 ? straight : opts[Math.floor(this.r() * opts.length)];
   }
 
@@ -361,8 +401,23 @@ export class Traffic {
     return true;
   }
 
+  // can c pull out into the other lane to get past closure cl? (nothing coming, nobody already out there)
+  passClear(c, cl, player) {
+    const fx = Math.sin(c.heading), fz = Math.cos(c.heading), end = cl.s1 - c.s + 30 + Math.max(0, c.max - 6) * 2;
+    const blocked = (x, z) => {
+      const dx = x - c.pos.x, dz = z - c.pos.z, along = dx * fx + dz * fz;
+      if (along < -4 || along > end) return false;
+      return Math.abs(dx * fz - dz * fx + PASS) < 2.1;
+    };
+    for (const o of this.cars) if (o !== c && blocked(o.pos.x, o.pos.z)) return false;
+    return !blocked(player.pos.x, player.pos.z);
+  }
+
   update(dt, t, player, events) {
     this.time = t;
+    this.recon = (this.recon ?? 0) - dt;
+    if (this.recon <= 0) { this.recon = 1.5; this.reconcile(false, player); }
+    this.jamCd = (this.jamCd ?? 0) - dt;
     for (const c of this.cars) {
       // a patrol jeep on a chase is driven by the police, not by the lanes
       if (c.ext) { if (c.state === 'turn') { this.occ.get(key(c.b))?.delete(c); c.state = 'lane'; } continue; }
@@ -382,6 +437,7 @@ export class Traffic {
       for (const o of this.cars) {
         if (o === c) continue;
         const dx = o.pos.x - c.pos.x, dz = o.pos.z - c.pos.z;
+        if (!c.reckless && (dx > 26 || dx < -26 || dz > 26 || dz < -26)) continue;   // too far to matter (only the rich kids look further)
         // two AI vehicles touching (usually after a deadlock break) → they stop and argue
         if (c.reckless) { this.ram(c, o, dx, dz, fx, fz, events); }
         const touch = Math.min(c.halfLen, o.halfLen) + 0.5;
@@ -404,6 +460,15 @@ export class Traffic {
         if (lat > c.halfW + o.halfW + 0.4) continue;
         if (c.slot !== undefined && o.slot !== undefined && c.slot !== o.slot && along < 2.2) continue;   // riding abreast
         gap = Math.min(gap, along - c.halfLen - o.halfLen);
+      }
+      // people on the carriageway: crossing, or a crowd spilling off the footpath
+      for (const o of this.extra) {
+        const dx = o.pos.x - c.pos.x, dz = o.pos.z - c.pos.z;
+        const along = dx * fx + dz * fz;
+        if (along <= 0 || along > (c.reckless ? 60 : 20)) continue;
+        if (Math.abs(dx * fz - dz * fx) > c.halfW + 0.9) continue;
+        gap = Math.min(gap, along - c.halfLen - 0.7);
+        if (c.reckless) target = Math.min(target, Math.max(0, (along - c.halfLen - 3) * 1.5));
       }
       // the player
       let byPlayer = false;
@@ -431,6 +496,47 @@ export class Traffic {
       if (c.argue > 0) { c.argue -= dt; target = 0; }
       if (c.kick) this.kicked(c, dt);
 
+      if (!c.reckless && !c.loop && !c.ext && c.state === 'lane') {
+        // a bus pulls in where people are waiting
+        if (c.type === 'bus' && !(c.dwell > 0) && c.f[1] === 0) {
+          for (let si = 0; si < this.stops.length; si++) {
+            const st = this.stops[si];
+            if (c.a[1] !== st.row || c.f[0] !== st.dir || (c.lastStop === si && t - c.lastStopT < 150)) continue;
+            const ahead = (st.x - c.pos.x) * st.dir - 2.4;
+            if (ahead < -1 || ahead > 32) continue;
+            target = Math.min(target, Math.max(0.6, ahead * 0.6));
+            if (ahead < 0.6) {
+              c.dwell = 7 + this.r() * 8; c.lastStop = si; c.lastStopT = t;
+              c.closure = { key: c.lk, s0: c.s - c.halfLen, s1: c.s + c.halfLen, car: c, kind: 'bus' };
+              this.closures.push(c.closure);
+              events.push({ type: 'busstop', car: c, stop: si });
+            }
+            break;
+          }
+        }
+        if (c.dwell > 0) { c.dwell -= dt; target = 0; if (c.dwell <= 0) this.endDwell(c); }
+        // something shuts our lane ahead: wait for a gap in the oncoming traffic, then go round it
+        if (c.passing) {
+          target = Math.min(target, 5.5);
+          if (c.s - c.halfLen > c.passing.s1 + 1.5 || !this.closures.includes(c.passing)) c.passing = null;
+        } else if (!(c.dwell > 0)) {
+          let cl = null;
+          for (const k of this.closures) if (k.key === c.lk && k.car !== c && k.s1 > c.s && (!cl || k.s0 < cl.s0)) cl = k;
+          if (cl) {
+            const dist = cl.s0 - c.s - c.halfLen;
+            if (dist < 30) {
+              if (dist < 1) c.passWait = (c.passWait ?? 0) + dt; else if (c.speed > 1) c.passWait = 0;
+              if (dist < 14 && (this.passClear(c, cl, player) || c.passWait > 15)) { c.passing = cl; c.passWait = 0; }
+              else target = Math.min(target, Math.max(0, (dist - 1) * 0.9));
+            }
+          }
+        }
+      }
+      if (!c.reckless) {
+        const want = c.passing ? PASS : 0, side = c.side ?? 0;
+        if (want !== side) c.side = Math.abs(want - side) < 0.03 ? want : side + Math.max(-2.4, Math.min(2.4, (want - side) * 3)) * dt;
+      }
+
       if (c.state === 'lane') {
         if (!c.next && (c.reckless || c.s > c.laneLen - 20)) this.chooseNext(c);
         const sig = this.signalAt.get(key(c.b));
@@ -455,6 +561,13 @@ export class Traffic {
       c.honkCd -= dt;
       if (byPlayer && c.speed < 0.5 && gap < 4) c.blockedByPlayer += dt; else c.blockedByPlayer = 0;
       if (c.blockedByPlayer > 2.2 && c.honkCd <= 0 && c.type !== 'cow' && c.type !== 'elephant') { events.push({ type: 'honk', car: c }); c.honkCd = 3 + this.r() * 3; }
+      // stuck in a queue: somebody always leans on the horn
+      if (!byPlayer && gap < 5 && c.speed < 0.5 && !['cow', 'elephant', 'fish'].includes(c.type)) c.jam = (c.jam ?? 0) + dt; else c.jam = 0;
+      if (c.jam > 2.5 && c.honkCd <= 0 && this.jamCd <= 0 && this.r() < dt * 0.6) {
+        const d = c.pos.distanceTo(player.pos);
+        if (d < 75) { events.push({ type: 'jamhonk', car: c, dist: d }); this.jamCd = 0.6 + this.r() * 1.4; }
+        c.honkCd = 5 + this.r() * 6;
+      }
 
       if (c.state === 'lane') {
         c.s += c.speed * dt;
@@ -468,6 +581,13 @@ export class Traffic {
       }
       this.place(c);
       this.sync(c);
+    }
+    // only keep what's near enough to see in the scene (the town is mostly hidden behind buildings beyond
+    // this): far vehicles leave the scene graph altogether, so their dozen lamp parts cost nothing
+    for (const c of this.cars) {
+      const dx = c.pos.x - player.pos.x, dz = c.pos.z - player.pos.z;
+      const near = dx * dx + dz * dz < 240 * 240;
+      if (near !== (c.mesh.parent === this.scene)) { if (near) this.scene.add(c.mesh); else this.scene.remove(c.mesh); }
     }
   }
 

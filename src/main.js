@@ -5,6 +5,8 @@ import { Post, loadSkies } from './post.js';
 import { VFX } from './vfx.js';
 import { skyAt, lightDirAt, sunDirAt, formatClock, Weather, MINUTES_PER_SECOND } from './daycycle.js';
 import { vehicleLights } from './traffic.js';
+import { loadTukTuk } from './tuktuk.js';
+import { radioNote, stationNote } from './radionote.js';
 import { loadHumans, humansReady, createHuman, updateHumans, setHumanShadowDistance } from './humans.js';
 import { dustScene, dustU } from './dust.js';
 import { Player } from './player.js';
@@ -24,9 +26,12 @@ import { Care, PARTS, TUNE } from './ow/care.js';
 import { Help } from './ow/help.js';
 import { TownServices, townRoads } from './services.js';
 import { StandTow, ASK } from './tow.js';
+import { Crowd, streetShare, trafficShare } from './crowd.js';
+import { RoadBlocks } from './roadblocks.js';
 import { viewSize } from './view.js';
 import './title.js';
-import { pick, RICH_VICTIM, DRIVER_HIT, HONK, PED_HIT, PED_HIT_FOOTPATH, BYSTANDER, NEAR_MISS, ARGUMENT, FISH_CALL, ANNOUNCE, HUMP, DAY_INTRO } from './dialogues.js';
+import { pick, RICH_VICTIM, DRIVER_HIT, HONK, PED_HIT, PED_HIT_FOOTPATH, BYSTANDER, NEAR_MISS, ARGUMENT, FISH_CALL, ANNOUNCE, HUMP, DAY_INTRO, driverQuestion, DRIVER_REPLY, SETTLE } from './dialogues.js';
+import { Ask } from './ask.js';
 
 const canvas = document.getElementById('game');
 // AA comes from the composer's multisampling, so the default framebuffer stays lean
@@ -233,14 +238,14 @@ const world = buildWorld(scene);
 const post = new Post(renderer, scene, camera, { mobile: TOUCH, level: gfx.level });
 if (TOUCH) post.maxDpr = 1.25;
 const vfx = new VFX(scene);
-const skies = await loadSkies(renderer);
+const [skies] = await Promise.all([loadSkies(renderer), loadTukTuk()]);   // the auto model loads alongside the sky
 scene.environment = skies.clear;
 scene.environmentIntensity = CLEAR.env;
 const player = new Player(scene, gx(3) + 1.75, gx(2) + 22, 0);
 // your driver: khaki shirt, mundu, hands on the handlebar
 if (humansReady()) {
   const d = createHuman(Math.random, 'driver');
-  d.group.position.set(0, 0.6, 0.3); d.drive(); d.keep = true;
+  d.group.position.set(0, player.m.tuk ? 0.49 : 0.6, player.m.tuk ? 0.27 : 0.3); d.drive(); d.keep = true;   // the TukTuk's seat is lower (0.76 m)
   player.m.body.add(d.group);
   player.m.body.remove(player.m.driver);
   player.m.driver = d.group;
@@ -249,6 +254,11 @@ const traffic = new Traffic(scene, world, player.pos);
 // your auto gets the same lamp halos and tail lights as the traffic (its road light is a real spotlight)
 { const l = vehicleLights({ type: 'auto', halfLen: 1.46 }, { pool: false }); l.position.z = -0.04; player.m.body.add(l); }
 const peds = new Pedestrians(scene);
+// the street crowd and the day's roadblocks (the same for everyone on a stand: seeded by the date)
+const crowd = new Crowd(scene, world, { density: TOUCH ? 0.6 : 1 });
+traffic.stops = crowd.stops;
+traffic.extra = crowd.onRoad;
+const blocks = new RoadBlocks(scene, world, traffic, crowd, { avoid: [[[3, 2], [3, 3]]] });   // not on the road you start on
 const missions = new Missions(scene, world, player);
 // the same auto as Open World: energy, petrol and wear, chaya kadas, pumps, workshops, and a tow when it stops
 const services = new TownServices(scene, world);
@@ -265,6 +275,9 @@ const money = { get value() { return missions.cash + missions.rent; }, set value
 }
 const sound = new Sound();
 const hud = new Hud(world, camera);
+// people talk to you and you answer with one of two replies: passengers, the police, other drivers
+const asker = new Ask({ sound });
+missions.ask = asker;
 hud.places = services.places;
 const mp = new Multiplayer(scene);
 // on a stand, the other drivers are asked to tow you before a town driver is called
@@ -284,6 +297,7 @@ const police = new Police({
   say: (line, who) => hud.say(line, who),
   cars: () => traffic.cars.filter((c) => c.police),
 });
+police.ask = asker;
 const rules = new Rules(world, (v) => {
   // a patrol saw it: they collect on the spot instead of the camera
   const cop = police.witness(v, player);
@@ -297,6 +311,7 @@ const rules = new Rules(world, (v) => {
     sound.camera();
   } else hud.toast('warn', v.title, pax);
 });
+rules.excuse = (x, z) => blocks.excuse(x, z);   // going round a roadblock on the right isn't an offence
 
 // ---------- Feedback: camera shake, hit flash, controller rumble ----------
 const flashEl = document.getElementById('flash');
@@ -316,7 +331,8 @@ let running = false, paused = false, camMode = 0, raining = false, muted = false
 const actions = {
   horn: (on) => sound.horn(on),
   camera: () => { camMode = (camMode + 1) % 3; },
-  radio: (back) => { back ? sound.radio?.prev() : sound.radio?.next(); hud.openRadio(); },
+  radio: (back) => { back ? sound.radio?.prev() : sound.radio?.next(); stationNote(sound.radio); },
+  radioPower: () => { if (!sound.radio) return; sound.radio.power(); stationNote(sound.radio); },
   rain: () => toggleRain(),
   pause: () => setPaused(!paused),
 };
@@ -327,11 +343,13 @@ window.addEventListener('keydown', (e) => {
   if (!running || e.repeat) return;
   if (e.code === 'KeyH') actions.horn(true);
   if (e.code === 'KeyC') actions.camera();
-  if (e.code === 'KeyQ') radioHold(e.shiftKey);
+  // radio: Q on/off · , and . change station · [ and ] volume
+  if (e.code === 'KeyQ') actions.radioPower();
+  if (e.code === 'Comma' || e.code === 'Period') actions.radio(e.code === 'Comma');
   if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
     const r = sound.radio; if (!r) return;
     r.setLevel(clamp(r.level + (e.code === 'BracketRight' ? 0.08 : -0.08), 0, 0.9));
-    hud.toast('info', `Radio volume ${Math.round((r.level / 0.9) * 10)}`);
+    radioNote(`Volume ${Math.round((r.level / 0.9) * 10)}`, r.info ? r.info.name : 'Radio off', r.info ? 'on' : 'off');
   }
   if (e.code === 'KeyR') unstickT = performance.now();
   if (e.code === 'KeyF') document.getElementById('sh-buy').click();
@@ -350,33 +368,9 @@ window.addEventListener('keyup', (e) => {
   if (KEYS[e.code]) input[KEYS[e.code]] = false;
   if (e.code === 'KeyH') actions.horn(false);
   if (e.code === 'KeyV') mp.talk(false);
-  if (e.code === 'KeyQ') radioRelease(true);
   if (e.code === 'KeyR') unstickT = 0;
 });
-// Q: tap for the next station; hold it while the chip fills up to switch the radio off (or back on)
-const RADIO_HOLD = 800;
-let qHold = null;
-function radioHold(back) {
-  if (qHold || !sound.radio) return;
-  const el = document.getElementById('radio');
-  el.dataset.hold = sound.radio.idx >= 0 ? 'off' : 'on';
-  el.classList.add('holding');
-  hud.openRadio();
-  qHold = { back, t: setTimeout(() => {
-    qHold.done = true;
-    el.classList.remove('holding');
-    sound.radio.power();
-    hud.openRadio();
-  }, RADIO_HOLD) };
-}
-function radioRelease(tap) {
-  if (!qHold) return;
-  clearTimeout(qHold.t);
-  document.getElementById('radio').classList.remove('holding');
-  if (tap && !qHold.done) actions.radio(qHold.back);
-  qHold = null;
-}
-window.addEventListener('blur', () => { radioRelease(false); for (const k in input) input[k] = false; releaseTouch(); sound.horn(false); if (mp.talkHeld) mp.talk(false); });
+window.addEventListener('blur', () => { for (const k in input) input[k] = false; releaseTouch(); sound.horn(false); if (mp.talkHeld) mp.talk(false); });
 initTouch(actions);
 window.addEventListener('gamepadconnected', (e) => { padIndex = e.gamepad.index; if (running) hud.toast('info', 'Controller connected', 'RT drive · LT brake · A hand brake · B horn · X radio · Y camera'); });
 
@@ -866,6 +860,7 @@ function setDay(kind, announce) {
   missions.fareMult = kind === 'hartal' ? 2 : kind === 'festival' ? 1.2 : 1;
   if ((kind === 'monsoon') !== raining) setRain(kind === 'monsoon', true);
   peds.day = kind; peds.setDay(kind, raining);
+  setRush(gameHour);
   if (announce) {
     hud.say(DAY_INTRO[kind === 'christmas' ? 'normal' : kind], `Today · ${DAY_LABEL[kind]}`);
     if (kind === 'hartal') hud.toast('warn', 'Hartal today', 'Shops shut, roads empty — fares are double');
@@ -878,6 +873,7 @@ function setRain(on, quiet) {
   raining = on;
   world.setRain(on);
   peds.setRain(on);
+  crowd.setDay(today, on, gameHour);
   sound.setRain(on);
   if (!quiet) hud.toast('info', on ? 'Monsoon is here' : 'Rain has stopped', on ? 'Roads are slick — brake early' : 'Roads drying up');
 }
@@ -898,11 +894,11 @@ function startShift(env = {}) {
   sound.start();
   const radio = sound.radio;
   radio.onStatus = (st, info) => {
-    if (st === 'Live') hud.toast('info', `${info.name} · live`, `${info.genre}`);
-    if (st === 'Offline') hud.toast('warn', `${info.name} is off air`, 'Tuning to the next station…');
+    if (st === 'Live') radioNote(`${info.freq} · ${info.name}`, `Live · ${info.genre}`, 'live');
+    if (st === 'Offline') radioNote(`${info.name} is off air`, 'Tuning to the next station…', 'off');
   };
   radio.tune(0);   // Akashvani Ananthapuri FM
-  radio.discover().then((n) => { if (n) hud.toast('info', 'Radio stations updated', `${n} trending Malayalam stations added — ${TOUCH ? 'change stations from ⏸' : 'press Q'}`); });
+  radio.discover().then((n) => { if (n) setTimeout(() => radioNote(`${n} new Malayalam stations`, TOUCH ? 'Change stations from ⏸' : 'Tune with , and .'), 3600); });
   hud.toast('info', `Auto rent ₹${missions.rent} paid`, `Today's goal: ₹${GOAL} net.${TOUCH ? '' : ' Press / for controls'}`);
   if (env.hour !== undefined) gameHour = env.hour;
   if (env.cloud !== undefined) weather.cloud = env.cloud;
@@ -1164,13 +1160,29 @@ function emitSmoke(dt) {
 // ---------- Street reactions (Malayalam dialogue) ----------
 let daddyCalled = false, newsAt = -99;
 const VICTIM = { scooter: 'scooter', auto: 'auto', car: 'car', bus: 'bus', taxi: 'taxi', tempo: 'tempo', goods: 'goods auto', van: 'school van', fish: 'fish vendor’s cycle', cow: 'cow', jeep: 'party jeep' };
+// the other driver after you hit them: pay to settle it, or argue (they may let it go, or a crowd makes you pay double)
+let settleAt = -99;
+function driverAsk(c, t) {
+  if (asker.open || t - settleAt < 45) return false;
+  settleAt = t;
+  const pay = SETTLE[c.type] ?? 100, who = WHO[c.type] ?? 'Driver';
+  const q = driverQuestion(pick(DRIVER_HIT[c.type] ?? DRIVER_HIT.car), pay);
+  asker.ask({ key: 'driver', who, line: q.line, choices: q.choices, def: 0, time: 10, onPick: (i) => {
+    const cost = i === 0 ? pay : Math.random() < 0.5 ? 0 : pay * 2;
+    hud.say(i === 0 ? DRIVER_REPLY.settled : cost ? DRIVER_REPLY.crowd : DRIVER_REPLY.backed, who);
+    if (cost) { missions.cash -= cost; sound.cash?.(); hud.toast('warn', i === 0 ? 'Settled on the spot' : 'The crowd took their side', who, `−₹${cost}`); }
+    stats.track('settle', { k: c.type, pay: cost, argue: i });
+  } });
+  return true;
+}
 const WHO = { mini: 'Mini Cooper payyan', benz: 'Judge’s son', car: 'Car driver', bus: 'Bus driver', auto: 'Auto chettan', scooter: 'Scooter rider', taxi: 'Taxi driver', tempo: 'Tempo driver', goods: 'Goods auto', van: 'School van driver', fish: 'Fish vendor', jeep: 'Party worker', cow: 'Cow owner', elephant: 'Mahout' };
 const carH = (c) => ({ bus: 3.7, elephant: 5.6, tempo: 2.8, jeep: 2.8, benz: 2.0 }[c.type] ?? 2.3);
 const carTarget = (c) => () => c.pos;
 const pedTarget = (p) => () => p.group.position;
 const pedHeight = (p) => (p.fallen > 0 ? 0.9 : 2.1);
 function bystanders(near, n) {
-  return peds.list.filter((p) => p !== near && !p.fallen && p.group.position.distanceTo(near.group.position) < 28).slice(0, n);
+  const skinned = peds.list.filter((p) => p !== near && !p.fallen && p.group.position.distanceTo(near.group.position) < 28).slice(0, n);
+  return skinned.length >= n ? skinned : [...skinned, ...crowd.bystanders(near.group.position, n - skinned.length)];
 }
 
 // ---------- Loop ----------
@@ -1204,6 +1216,10 @@ function step(dt) {
   emitSmoke(dt);
   traffic.update(dt, t, player, events);
   traffic.collidePlayer(player, events, dt);
+  player.towed = towing;
+  crowd.update(dt, t, player, traffic, events, camera);
+  const news = blocks.update(dt, t, gameHour, player);
+  if (news && running) hud.toast('warn', news.title, news.sub);
   // the rich kids announce themselves: a whoosh as one tears past you
   for (const c of traffic.cars) {
     if (!c.reckless || c.speed < 20 || t - (c.flyAt ?? -9) < 2.5) continue;
@@ -1219,6 +1235,7 @@ function step(dt) {
   checkUnstick();
   policeEvents();
   missions.update(dt, t);
+  asker.update(dt);
   world.update(t, dt);
 
   for (const e of events) {
@@ -1235,7 +1252,9 @@ function step(dt) {
       } else {
         if (c.police) police.rammed(c, player);
         if (!towing) rules.fire('crash');
-        setTimeout(() => hud.bubble(pick(DRIVER_HIT[c.type] ?? DRIVER_HIT.car), WHO[c.type] ?? 'Driver', carTarget(c), carH(c), 'driver'), 350);
+        // you ran into them: they want it settled. A light knock, or theirs: they just shout.
+        const yours = Math.abs(player.speed) >= 1 && e.impact >= 2.5 && !towing && !c.police && c.type !== 'elephant';
+        if (!(yours && driverAsk(c, t))) setTimeout(() => hud.bubble(pick(DRIVER_HIT[c.type] ?? DRIVER_HIT.car), WHO[c.type] ?? 'Driver', carTarget(c), carH(c), 'driver'), 350);
       }
       setTimeout(() => sound.honk(c.pos.distanceTo(player.pos), 0, c.type === 'bus'), 150);
     }
@@ -1244,6 +1263,11 @@ function step(dt) {
       sound.honk(c.pos.distanceTo(player.pos), s.pan, c.type === 'bus');
       if (Math.random() < 0.5) hud.bubble(pick(HONK), WHO[c.type] ?? 'Driver', carTarget(c), carH(c), 'driver', 3);
     }
+    if (e.type === 'jamhonk') {
+      const s = sound.spatial(e.car.pos.x, e.car.pos.z, player);
+      sound.honk(e.dist * 1.3, s.pan, e.car.type === 'bus');
+    }
+    if (e.type === 'busstop') crowd.board(e.stop, e.car, t);
     if (e.type === 'ped') {
       const p = e.person;
       sound.crash(3);
@@ -1455,9 +1479,16 @@ function updateEnv(dt) {
 }
 
 // once per game hour: fewer people out late, night fares, announcements
+function setRush(h) {
+  traffic.setShare((today === 'hartal' ? 1 : trafficShare(h)) * (TOUCH ? 0.75 : 1));   // phones: a lighter rush
+  crowd.setDay(today, raining, h);
+}
 function onHour(h) {
+  setRush(h);
   if (!running) return;
   peds.setDay(today, raining, nightAmt);
+  if (h === 8) hud.toast('warn', 'Morning rush', 'Offices and schools · the main roads are packed till half ten');
+  if (h === 17) hud.toast('warn', 'Evening rush', 'Everyone is going home at once · expect queues on MG Road');
   const nightFare = h >= 22 || h < 5;
   missions.nightMult = nightFare ? 1.5 : 1;
   if (h === 22) hud.toast('info', 'Night charge on', 'After 10 pm the meter adds 50%');
@@ -1535,10 +1566,10 @@ if (new URLSearchParams(location.search).has('dev')) {
 }
 
 // handy for debugging from the console
-window.__ottam = { vfx, skies, post, player, traffic, peds, missions, world, rules, sound, hud, setRain, input, scene, camera, police, townMap, unstick };
+window.__ottam = { vfx, skies, post, player, traffic, peds, missions, world, rules, sound, hud, setRain, input, scene, camera, police, townMap, unstick, asker, driverAsk };
 window.__ottam.setHour = (h) => { gameHour = h; };
 window.__ottam.setCam = (m) => { camMode = m; };
 window.__ottam.renderer = renderer;
-Object.assign(window.__ottam, { care, help, services, car, money, standTow, drawHelp, drawTowOffer });
+Object.assign(window.__ottam, { care, help, services, car, money, standTow, crowd, blocks });
 window.__ottam.weather = weather;
 window.__ottam.gfx = gfx; window.__ottam.mp = mp; window.__ottam.frameFlatness = frameFlatness;

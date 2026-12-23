@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, lerp } from '../config.js';
 import { Post, loadSkies } from '../post.js';
+import { loadTukTuk } from '../tuktuk.js';
+import { radioNote, stationNote } from '../radionote.js';
 import { VFX } from '../vfx.js';
 import { skyAt, lightDirAt, sunDirAt, formatClock } from '../daycycle.js';
 import { Traffic, vehicleLights } from '../traffic.js';
@@ -28,6 +30,8 @@ import { Help } from './help.js';
 import { FullMap, LAYERS, KIND_NAME } from './fullmap.js';
 import { Law, OWRules } from './law.js';
 import { Police } from '../police.js';
+import { Ask } from '../ask.js';
+import { pick, DRIVER_HIT, driverQuestion, DRIVER_REPLY, SETTLE } from '../dialogues.js';
 import { notice } from '../notice.js';
 import { Save, COLORS, LIGHTS, HORNS, QUOTES, clean } from './save.js';
 
@@ -116,7 +120,7 @@ const city = new City(scene, data, { low: settings.quality === 'low' });
 const graph = new Graph(city);
 const post = new Post(renderer, scene, camera, { mobile: TOUCH, level: gfxLevel });
 if (TOUCH) post.maxDpr = 1.25;
-const skies = await loadSkies(renderer);
+const [skies] = await Promise.all([loadSkies(renderer), loadTukTuk()]);   // the auto model loads alongside the sky
 scene.environment = skies.clear;
 const vfx = new VFX(scene);
 progress(0.75);
@@ -129,7 +133,7 @@ const colorOf = () => COLORS.find((c) => c.id === D.auto.color) ?? COLORS[0];
 const spawn = standSpawn(homeStand());
 const player = new Player(scene, spawn.x, spawn.z, spawn.h, look());
 let driverHuman = null;
-if (humansReady()) { driverHuman = createHuman(Math.random, 'driver'); driverHuman.group.position.set(0, 0.6, 0.3); driverHuman.drive(); driverHuman.keep = true; }
+if (humansReady()) { driverHuman = createHuman(Math.random, 'driver'); driverHuman.group.position.set(0, player.m.tuk ? 0.49 : 0.6, player.m.tuk ? 0.27 : 0.3); driverHuman.drive(); driverHuman.keep = true; }
 dressAuto();
 function standSpawn(st) {
   // on the road beside the stand, the stand on your left (Kerala keeps left)
@@ -192,6 +196,10 @@ const police = new Police({
   say: (line, who) => say(line, who),
   cars: () => traffic.cars.filter((c) => c.police),
 });
+// people talk to you and you answer with one of two replies: passengers, the police, other drivers
+const asker = new Ask({ sound });
+police.ask = asker;
+rides.ask = asker;
 const note = (kind, title, detail, amount) => notice($('toasts'), kind, title, detail, amount);
 const rules = new OWRules(city, law, (v) => {
   if (help.state === 'towing') return;
@@ -250,7 +258,9 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') acceptRide();
   if (e.code === 'KeyX') rides.decline();
   if (e.code === 'KeyF') $('sh-buy').click();
-  if (e.code === 'KeyQ') { sound.radio?.next(); }
+  // radio: Q on/off · , and . change station
+  if (e.code === 'KeyQ' && sound.radio) { sound.radio.power(); stationNote(sound.radio); }
+  if ((e.code === 'Comma' || e.code === 'Period') && sound.radio) { e.code === 'Comma' ? sound.radio.prev() : sound.radio.next(); stationNote(sound.radio); }
 });
 window.addEventListener('keyup', (e) => { if (KEYS[e.code]) input[KEYS[e.code]] = false; if (e.code === 'KeyH') horn(false); if (e.code === 'KeyR') unstickT = 0; });
 window.addEventListener('blur', () => { for (const k in input) input[k] = false; releaseTouch(); horn(false); });
@@ -400,6 +410,21 @@ function updateAlert(dt) {
     if (a) { el.dataset.k = a.kind; el.querySelector('span').textContent = a.text; alertT = 5; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
   }
 }
+// the other driver after you hit them: pay to settle it, or argue (they may let it go, or a crowd makes you pay double)
+const WHO = { car: 'Car driver', bus: 'Bus driver', auto: 'Auto chettan', scooter: 'Scooter rider', tempo: 'Tempo driver', goods: 'Goods auto' };
+let settleAt = -99;
+function driverAsk(c, t) {
+  if (asker.open || t - settleAt < 45) return;
+  settleAt = t;
+  const pay = SETTLE[c.type] ?? 100, who = WHO[c.type] ?? 'Driver';
+  const q = driverQuestion(pick(DRIVER_HIT[c.type] ?? DRIVER_HIT.car), pay);
+  asker.ask({ key: 'driver', who, line: q.line, choices: q.choices, def: 0, time: 10, onPick: (i) => {
+    const cost = i === 0 ? pay : Math.random() < 0.5 ? 0 : pay * 2;
+    say(i === 0 ? DRIVER_REPLY.settled : cost ? DRIVER_REPLY.crowd : DRIVER_REPLY.backed, who);
+    if (cost) { const took = charge(cost); note('warn', i === 0 ? 'Settled on the spot' : 'The crowd took their side', who, `−₹${took}`); saveNow(); }
+    stats.track('settle', { k: c.type, pay: cost, argue: i, ow: 1 });
+  } });
+}
 let sayT = 0;
 function say(line, who) {
   const el = $('speech');
@@ -459,8 +484,13 @@ function drawPax() {
     $('pc-line').textContent = `Waving at the yellow light · ${Math.round(d / 10) * 10} m`;
     $('pc-meta').textContent = `Going to ${r.dest.name}. Stop beside them.`;
     $('pc-fare').textContent = `~₹${r.est}`;
-  } else if (st === 'riding') {
-    $('pc-k').textContent = 'On the meter';
+  } else if (st === 'asking') {
+    $('pc-k').textContent = 'Talking';
+    $('pc-line').textContent = `Going to ${r.dest.name}`;
+    $('pc-meta').textContent = TOUCH ? 'Tap a reply' : 'Reply with 1 or 2';
+    $('pc-fare').textContent = `~₹${r.est}`;
+  } else if (st === 'riding' || st === 'paying') {
+    $('pc-k').textContent = r.fixed ? `Fixed fare · no meter` : st === 'paying' ? 'Paying' : r.hurry ? 'On the meter · in a hurry' : 'On the meter';
     $('pc-line').textContent = `To ${r.dest.name}`;
     const left = r.gps?.len ?? r.left;
     const late = r.time > r.eta;
@@ -740,7 +770,7 @@ async function enter() {
   sound.start();
   sound.setRain(raining);
   sound.radio.tune(0);
-  sound.radio.onStatus = (st, info) => { if (st === 'Live') alert(`${info.name} · live`); };
+  sound.radio.onStatus = (st, info) => { if (st === 'Live') radioNote(`${info.freq} · ${info.name}`, `Live · ${info.genre}`, 'live'); if (st === 'Offline') radioNote(`${info.name} is off air`, 'Tuning to the next station…', 'off'); };
   applySettings();
   stats.started({ quality: settings.quality, lang: settings.lang, scale: 1 });
   stats.track('ow', { k: 'enter' }, true);
@@ -866,6 +896,7 @@ function step(dt) {
   law.update(dt, t, player.pos);
   if (!towing) { rules.update(dt, player, t); police.update(dt, player); } else if (police.active) police.cancel();
   policeEvents();
+  asker.update(dt);
   rides.update(dt, t, { night: gameHour >= 22 || gameHour < 5, blocked: help.active || care.stuck || !!shopAt });
   city.update(player.pos, TOUCH ? 4 : 6);
   vfxDamage(dt);
@@ -877,6 +908,7 @@ function step(dt) {
       sound.crash(e.impact); shake = Math.min(0.6, shake + e.impact * 0.04); if (!still) { care.crash(e.impact); rides.crash(e.impact); }
       if (e.car?.police) police.rammed(e.car, player);
       if (!towing) rules.fire('crash');
+      if (!still && e.impact >= 2.5 && !towing && e.car && !e.car.police) driverAsk(e.car, t);
     }
     if (e.type === 'honk') { const s = sound.spatial(e.car.pos.x, e.car.pos.z, player); sound.honk(s.dist, s.pan, e.car.type === 'bus'); }
   }
@@ -995,6 +1027,7 @@ function vfxDamage(dt) {
 
 function updateCamera(dt) {
   const m = player.m;
+  if (window.__camOverride) { const c = window.__camOverride; camera.position.set(...c.pos); camera.lookAt(...c.look); camera.fov = c.fov ?? 40; camera.updateProjectionMatrix(); return; }   // dev/screenshot hook
   m.driver.visible = camMode !== 2;
   if (camMode === 2) {
     m.body.updateMatrixWorld(true);

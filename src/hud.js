@@ -1,3 +1,4 @@
+import { stationNote } from './radionote.js';
 import { viewSize } from './view.js';
 import * as THREE from 'three';
 import { gsap } from 'gsap';
@@ -33,6 +34,7 @@ function dseg(x, str, ghost, right, base, size, on, off, glow) {
 
 export const PLACE_COL = { chaya: '#2fd36c', pump: '#4fa3d9', workshop: '#c77dff' };
 
+const TOUCH_UI = () => document.documentElement.classList.contains('touch');
 export class Hud {
   constructor(world, camera) {
     this.world = world;
@@ -307,7 +309,7 @@ export class Hud {
     x.fillText('FARE ₹', 14, 14);
     x.textAlign = 'right'; x.fillText('KM', w - 96, 14); x.fillText('TIME', w - 16, 14);
     const ON = '#ff3b2f', OFF = 'rgba(255,59,47,.09)', AMB = '#ffb547', AOFF = 'rgba(255,181,71,.09)';
-    const waiting = missions.state === 'pickup' || missions.state === 'boarding';
+    const waiting = missions.state === 'pickup' || missions.state === 'boarding' || missions.state === 'asking';
     const fare = riding ? String(missions.fare).padStart(4, '!') : waiting ? '!!30' : '----';     // '!' = blank digit in DSEG
     dseg(x, fare, '8888', 150, 74, 38, riding ? ON : 'rgba(255,59,47,.45)', OFF, riding && 'rgba(255,59,47,.85)');
     const km = riding ? missions.meterKm.toFixed(1).padStart(4, '0') : '00.0';
@@ -356,7 +358,7 @@ export class Hud {
   // ---------------- Panels ----------------
   update(player, missions, rules, radio, goal) {
     const m = missions;
-    const state = m.state === 'riding' ? 'trip' : m.state === 'pickup' || m.state === 'boarding' ? 'request' : 'cruise';
+    const state = m.state === 'riding' || m.state === 'paying' ? 'trip' : m.state === 'pickup' || m.state === 'boarding' || m.state === 'asking' ? 'request' : 'cruise';
     $('hud').dataset.state = state;
 
     // which street are we on? (sticks to the last one through junctions)
@@ -392,10 +394,10 @@ export class Hud {
     const p = m.paxInfo;
     if (state === 'request') {
       key += p.name;
-      html = `<div class="rc-head"><span class="app">${ICON.auto}</span><span>Hey Auto · Ride request</span><span class="chip pick">${m.state === 'boarding' ? 'Boarding' : 'Pickup'}</span></div>
+      html = `<div class="rc-head"><span class="app">${ICON.auto}</span><span>Hey Auto · Ride request</span><span class="chip pick">${m.state === 'boarding' ? 'Boarding' : m.state === 'asking' ? 'Talking' : 'Pickup'}</span></div>
         <div class="rc-pax"><span class="av" style="background:${p.color}">${p.name[0]}</span><div><b>${esc(p.name)}</b><small>${p.stars.toFixed(1)} ★ · Cash</small></div>
           <div class="big-dist"><b>${Math.round(m.distLeft ?? 0)}</b><small>m away</small></div></div>
-        <div class="rc-dest"><i class="y"></i><div><b>Waiting at the roadside</b><small>Follow the yellow beam and stop beside them</small></div></div>`;
+        <div class="rc-dest"><i class="y"></i><div>${m.state === 'asking' ? `<b>Asking you something</b><small>${TOUCH_UI() ? 'Tap a reply' : 'Reply with 1 or 2'}</small>` : '<b>Waiting at the roadside</b><small>Follow the yellow beam and stop beside them</small>'}</div></div>`;
     } else if (state === 'trip') {
       key += m.dest.name;
       // the ring is the passenger's mood, not the timer (the meter shows time)
@@ -404,7 +406,7 @@ export class Hud {
       const ringCol = mood > 0.6 ? 'var(--green)' : mood > 0.3 ? '#ffb300' : '#e53935';
       const nervous = player.kmh > SPEED_LIMIT + 3 && player.zone === 'road';
       html = `<div class="rc-head"><span class="app">${ICON.auto}</span><span>Hey Auto · On trip</span><span class="chip drop">Drop</span></div>
-        <div class="rc-pax"><span class="av" style="background:${p.color}">${p.name[0]}</span><div><b>${esc(p.name)}</b><small>${m.late ? 'Running late' : 'On board'}</small></div>
+        <div class="rc-pax"><span class="av" style="background:${p.color}">${p.name[0]}</span><div><b>${esc(p.name)}</b><small>${m.late ? 'Running late' : m.fixed ? `Fixed ₹${m.fixed} · no meter` : m.hurry ? 'In a hurry' : 'On board'}</small></div>
           <div class="mood"><small>Mood</small><span class="ring" style="--p:${mood.toFixed(2)};--c:${ringCol}"><span>${face}</span></span></div></div>
         <div class="rc-dest"><i class="g"></i><div><b>${esc(m.dest.name)}</b><small>${esc(m.dest.ml)} · ${Math.round(m.distLeft ?? 0)} m</small></div></div>
         ${nervous ? '<div class="nervous">Passenger is nervous 😬 slow down</div>' : ''}`;
@@ -433,15 +435,16 @@ export class Hud {
     }
 
     // radio chip
+    this.radioRef = radio;
     const info = radio?.info;
     const playing = !!info && (!info.live || info.status === 'Live');
     $('r-freq').textContent = info ? info.freq : 'OFF';
-    $('r-short').textContent = info ? info.name : 'Radio · hold Q';
+    $('r-short').textContent = info ? info.name : 'Radio off · Q';
     $('radio').classList.toggle('on', playing);
     $('radio').classList.toggle('is-live', !!info?.live);
     const panel = info
-      ? `<div class="big">${info.live ? 'LIVE ' : 'FM '}${info.freq}</div><b>${esc(info.name)}</b><span>${esc(info.ml)}</span><span>${esc(info.live && info.status !== 'Live' ? info.status || 'Tuning…' : info.genre)}</span><div class="keys"><kbd>Q</kbd> next · <kbd>[</kbd><kbd>]</kbd> volume · <em>hold <kbd>Q</kbd> off</em></div>`
-      : `<div class="big">FM ----</div><b>Radio off</b><div class="keys">hold <kbd>Q</kbd> to turn on</div>`;
+      ? `<div class="big">${info.live ? 'LIVE ' : 'FM '}${info.freq}</div><b>${esc(info.name)}</b><span>${esc(info.ml)}</span><span>${esc(info.live && info.status !== 'Live' ? info.status || 'Tuning…' : info.genre)}</span><div class="keys"><kbd>,</kbd><kbd>.</kbd> station · <kbd>[</kbd><kbd>]</kbd> volume · <kbd>Q</kbd> off</div>`
+      : `<div class="big">FM ----</div><b>Radio off</b><div class="keys"><kbd>Q</kbd> to turn on</div>`;
     if (panel !== this.lastRadio) { $('r-panel').innerHTML = panel; this.lastRadio = panel; }
   }
 
@@ -454,12 +457,8 @@ export class Hud {
     if (wx !== this.lastWx) { $('clock-wx').innerHTML = { sun: iSun, moon: iMoon, cloud: iCloud, rain: iRain }[wx]; $('clock-wx').style.color = wx === 'moon' ? '#c9d6ff' : wx === 'sun' ? '#ffd36b' : '#cfd6dc'; this.lastWx = wx; }
   }
 
-  openRadio() {
-    const r = $('radio');
-    r.classList.add('open');
-    clearTimeout(this.radioT);
-    this.radioT = setTimeout(() => r.classList.remove('open'), 3500);
-  }
+  // radio news is one small line on the right (src/radionote.js), not a big panel
+  openRadio() { stationNote(this.radioRef); }
 
   toast(kind, title, detail = '', amount = '') { notice($('toasts'), kind, title, detail, amount); }
 

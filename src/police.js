@@ -7,6 +7,7 @@
 // whether a straight line between two points is clear of buildings, release(car) hands a jeep back to
 // its traffic. Everything the player should hear about comes out of `events`.
 import { VIOLATIONS } from './rules.js';
+import { policeQuestion, OFFICER_REPLY } from './dialogues.js';
 
 const SEE = 62;            // a patrol notices you this close (with a clear line of sight)
 const STOP_IN = 9;         // seconds to pull over before it counts as running
@@ -174,7 +175,20 @@ export class Police {
     const evaded = ch.items.some((i) => i.type === 'evade');
     // a single small thing, stopped straight away: sometimes just a warning
     ch.warning = !evaded && ch.items.length === 1 && this.warned < 2 && Math.random() < 0.3;
-    this.say?.(evaded ? OFFICER.caught : ch.warning ? OFFICER.warn : OFFICER.fine, 'Police');
+    if (ch.warning || !this.ask) { this.say?.(evaded ? OFFICER.caught : ch.warning ? OFFICER.warn : OFFICER.fine, 'Police'); return; }
+    // the officer writes the challan and you answer: pay, or ask to be let off (it works now and then)
+    const total = ch.items.reduce((s, i) => s + (POLICE_FINE[i.type] ?? 0), 0);
+    const q = policeQuestion(evaded, total);
+    ch.timer = 1e9;
+    this.ask.ask({ key: 'police', urgent: true, who: 'Kerala Police', line: q.line, choices: q.choices, def: 0, time: 12,
+      check: () => this.chase === ch && ch.stage === 'booking',
+      onPick: (i) => {
+        if (this.chase !== ch) return;
+        const chance = evaded ? 0.05 : ch.items.length === 1 && this.warned < 3 ? 0.4 : 0.15;
+        if (i === 1 && Math.random() < chance) { ch.warning = true; this.say?.(OFFICER_REPLY.forgiven, 'Police'); }
+        else this.say?.(i === 1 ? OFFICER_REPLY.refused : OFFICER_REPLY.paid, 'Police');
+        ch.timer = 1.4;
+      } });
   }
   finish(ch) {
     const items = ch.items.map((i) => ({ ...i, title: POLICE_TITLE[i.type] ?? i.type, fine: POLICE_FINE[i.type] ?? 0 }));

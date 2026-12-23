@@ -134,3 +134,80 @@ export const ARGUMENT = [
   L('റോഡ് നിന്റെ തറവാട്ടു സ്വത്താണോ?', 'Road ninte tharavaattu swathaano?', 'Is the road your family property?'),
   L('പോടാ!', 'Poda!', 'Get lost!'),
 ];
+
+// ---------- Questions put to the driver, each with two replies (src/ask.js shows them) ----------
+// A reply is a line too: { ml, mg, en, tone } where tone 'good' / 'bad' tints the key.
+const R = (ml, mg, en, tone) => ({ ml, mg, en, tone });
+const round10 = (v) => Math.max(30, Math.round(v / 10) * 10);
+
+// A passenger at the kerb, before they get in. `d` is the destination ({name, short, shortMl}), `est` the
+// expected meter fare. Returns { kind, line, choices, def, deal } – the ride flow acts on kind + the reply.
+export function paxQuestion(d, est, r = Math.random) {
+  const x = r();
+  if (x < 0.4) {
+    return { kind: 'go', line: pick(ASK)(d), def: 0,
+      choices: [R('കയറിക്കോ', 'Kayarikko', 'Hop in', 'good'), R('പോകില്ല', 'Pokilla', 'Not going there', 'bad')] };
+  }
+  if (x < 0.65) {
+    const deal = round10(est * 0.85);
+    return { kind: 'fixed', deal, def: 1,
+      line: L(`ചേട്ടാ, ${d.shortMl}. ₹${deal} തരാം, മീറ്റർ വേണ്ട.`, `Chetta, ${d.short}. ₹${deal} tharaam, meter venda.`, `${d.name}. I'll give you ₹${deal}, forget the meter.`),
+      choices: [R(`₹${deal} മതി`, `₹${deal} mathi`, `Fixed ₹${deal}`), R('മീറ്റർ ഇടാം', 'Meter idaam', `Meter (about ₹${est})`)] };
+  }
+  if (x < 0.85) {
+    return { kind: 'hurry', def: 1,
+      line: L(`${d.shortMl}, പെട്ടെന്ന് എത്തണം! പറ്റുമോ?`, `${d.short}, pettennu ethanam! Pattumo?`, `${d.name}, I'm in a hurry. Can you make it quick?`),
+      choices: [R('പറ്റും, കയറ്', 'Pattum, kayaru', 'Yes · less time, bigger tip', 'good'), R('പതുക്കെ പോകാം', 'Pathukke pokaam', 'We go steady · normal time')] };
+  }
+  return { kind: 'load', def: 0,
+    line: L(`${d.shortMl}. കുറച്ച് സാധനം ഉണ്ട്, കയറ്റാമോ?`, `${d.short}. Kurachu saadhanam undu, kayattaamo?`, `${d.name}. I've got some bags, can you take them?`),
+    choices: [R('കയറ്റി വെച്ചോ', 'Kayatti vecho', 'Load them in · +₹20', 'good'), R('പറ്റില്ല', 'Pattilla', "Can't take it", 'bad')] };
+}
+// what the passenger says to your reply
+export const PAX_REPLY = {
+  declined: [L('ശരി, വേറെ ഓട്ടോ നോക്കാം.', 'Sheri, vere auto nokkaam.', "Fine, I'll find another auto."), L('ഹും, എല്ലാവർക്കും ജാഡ!', 'Hum, ellaavarkkum jaada!', 'Hmph, everyone is so choosy!')],
+  meter: L('ഓ, ശരി. മീറ്റർ തന്നെ ആകട്ടെ.', 'O, sheri. Meter thanne aakatte.', 'Oh, fine. Meter it is.'),
+  deal: L('ഹാവൂ, നന്ദി ചേട്ടാ!', 'Haavoo, nanni chetta!', 'Phew, thanks brother!'),
+  hurry: L('അടിപൊളി! വേഗം!', 'Adipoli! Vegam!', 'Great! Quick!'),
+  steady: L('ശരി, കുഴപ്പമില്ല.', 'Sheri, kuzhappamilla.', "Okay, that's alright."),
+  load: L('താങ്ക്സ്! ശ്രദ്ധിച്ച് വെക്കണേ.', 'Thanks! Shraddhichu vekkane.', 'Thanks! Careful with them.'),
+};
+
+// at the drop: the passenger has no change
+export function changeQuestion(fare) {
+  const less = fare % 10 ? fare - (fare % 10) : fare - 10;
+  return { less,
+    line: L(`അയ്യോ ചില്ലറ ഇല്ല… ₹${less} മതിയോ?`, `Ayyo chillara illa… ₹${less} mathiyo?`, `Oh, no change… will ₹${less} do?`),
+    choices: [R(`ശരി, ₹${less} മതി`, `Sheri, ₹${less} mathi`, 'Let it go · they rate you higher', 'good'), R('മുഴുവൻ വേണം', 'Muzhuvan venam', `Full ₹${fare}, please`)] };
+}
+export const CHANGE_REPLY = {
+  kind: L('ചേട്ടൻ നല്ല മനുഷ്യനാ!', 'Chettan nalla manushyanaa!', "You're a good man, brother!"),
+  full: L('ഹും… ശരി, ഇന്നാ ബാക്കി.', 'Hum… sheri, innaa baakki.', 'Hmph… fine, here you go.'),
+};
+
+// another driver after you hit them. `pay` is what settling costs.
+export function driverQuestion(line, pay) {
+  return { line,
+    choices: [R(`സോറി ചേട്ടാ, ₹${pay} തരാം`, `Sorry chetta, ₹${pay} tharaam`, 'Settle it here', 'good'), R('നിങ്ങളുടെ തെറ്റാ!', 'Ningalude thettaa!', 'Argue · it was their fault', 'bad')] };
+}
+export const DRIVER_REPLY = {
+  settled: L('ഹം, ശരി. പോ, ഇനി നോക്കി ഓടിക്ക്.', 'Hum, sheri. Po, ini nokki odikku.', 'Fine. Go, and watch where you drive.'),
+  backed: L('പോടാ! സമയം കളയാൻ ഇല്ല.', 'Poda! Samayam kalayaan illa.', "Get lost! I've no time to waste."),
+  crowd: L('നാട്ടുകാർ കണ്ടതാ! കാശ് ഇരട്ടി തന്നിട്ട് പോ!', 'Naattukaar kandathaa! Kaashu iratti thannittu po!', 'People saw it! Pay double and go!'),
+};
+export const SETTLE = { scooter: 50, auto: 100, car: 150, taxi: 150, van: 150, tempo: 150, goods: 100, bus: 200, fish: 80, jeep: 200 };
+
+// the police at a stop. `total` is the challan.
+export function policeQuestion(evaded, total) {
+  return {
+    line: evaded
+      ? L(`ഓടിച്ചു രക്ഷപ്പെടാമെന്ന് കരുതിയോ? ₹${total} ഫൈൻ.`, `Odichu rakshappedaamennu karuthiyo? ₹${total} fine.`, `Thought you could outrun us? ₹${total} fine.`)
+      : L(`ലൈസൻസ് എടുക്ക്… ₹${total} ഫൈൻ ആണ്.`, `License edukku… ₹${total} fine aanu.`, `Licence, please. That's a ₹${total} fine.`),
+    choices: [R(`ഫൈൻ അടക്കാം`, 'Fine adakkaam', `Pay ₹${total}`), R('ക്ഷമിക്കണം സാറേ', 'Kshamikkanam saare', 'Ask to be let off')],
+  };
+}
+export const OFFICER_REPLY = {
+  paid: L('ശരി, രസീത് ഇതാ. സൂക്ഷിച്ച് പോ.', 'Sheri, raseethu ithaa. Sookshichu po.', "Here's your receipt. Drive carefully."),
+  forgiven: L('ഇത്തവണ വിടുന്നു. ഇനി ആവർത്തിക്കരുത്.', 'Ithavana vidunnu. Ini aavarthikkaruthu.', 'Letting you off this time. Don’t do it again.'),
+  refused: L('ഒന്നും പറയണ്ട, ഫൈൻ അടക്ക്.', 'Onnum parayanda, fine adakku.', 'Save it. Pay the fine.'),
+};
