@@ -36,7 +36,7 @@ export function liveCount({ playing = () => false } = {}) {
     clearTimeout(timer);
     if (!document.hidden) {
       try {
-        const r = await fetch(`${API}live`, { cache: 'no-store' });
+        const r = await fetch(`${API}live`);
         const j = await r.json();
         if (typeof j.live === 'number') n = j.live;
       } catch { /* offline: keep the last number */ }

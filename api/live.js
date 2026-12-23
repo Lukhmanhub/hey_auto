@@ -8,8 +8,8 @@ export function OPTIONS() { return new Response(null, { status: 204, headers: CO
 export async function GET() {
   try {
     const [n] = await pipeline([['ZCOUNT', 'live', Date.now() - 45000, '+inf']]);
-    return json({ live: +n || 0 }, 200, { ...CORS, 'Cache-Control': 'public, max-age=10' });
+    return json({ live: +n || 0 }, 200, { ...CORS, 'Cache-Control': 'public, max-age=15' });
   } catch {
-    return json({ live: null }, 200, CORS);
+    return json({ live: null }, 200, { ...CORS, 'Cache-Control': 'public, max-age=60' });   // store down: don't hammer it
   }
 }
