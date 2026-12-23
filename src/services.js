@@ -1,6 +1,7 @@
 // The town's services, so Normal mode and stands run on the same auto as Open World: petrol pumps and
 // workshops on the edge of the paddy fields, every chaya kada in the town, and what the Open World code
 // (care.js, help.js) needs from a map: places, potholes, a road graph for the tow.
+import { roofs } from './roofs.js';
 import * as THREE from 'three';
 import { N, B, gx, HALF, KERB, ROAD_HALF, ROAD_NAMES } from './config.js';
 import { route } from './missions.js';
@@ -88,6 +89,7 @@ export class TownServices {
       for (const u of [-5, 5]) for (const v of [3.5, 8.5]) pole(u, v, 5.2, 0.22, '#f2f2f2');
       box(14, 0.45, 8, '#f4f4f2', 0, 6, 5.45);
       box(14.1, 0.5, 8.1, '#0f7a3a', 0, 6, 5.05);
+      { const [px, pz] = at(0, 6); roofs.add(px, pz, 14.1, 8.1, ry, 4.8, 5.7); const [ox2, oz2] = at(0, 13.6); roofs.add(ox2, oz2, 8.2, 3.7, ry, 0, 3.4); }
       for (const u of [-3, 3]) {
         box(0.9, 1.7, 0.6, '#e9e9e6', u, 6, 0.85); box(0.92, 0.35, 0.62, '#d32f2f', u, 6, 1.55);
         const [dx, dz] = at(u, 6); col.addCentered(dx, dz, 1.0, 1.0, 'pole');
@@ -103,6 +105,7 @@ export class TownServices {
       box(10, 0.08, 8, '#7d7a74', 0, 4.5, 0.04);
       for (const u of [-4.5, 4.5]) for (const v of [1.5, 7.5]) pole(u, v, 3.6, 0.12, '#4a4a48');
       box(10.4, 0.08, 7, '#8c9aa1', 0, 4.5, 3.65, 0.04);
+      { const [px, pz] = at(0, 4.5); roofs.add(px, pz, 10.4, 7, ry, 3.55, 3.8); }
       box(10, 2.8, 0.2, '#d7cfc0', 0, 8.4, 1.4);                         // back wall
       { const [px, pz] = at(0, 8.4); col.addCentered(px, pz, nz ? 10 : 0.4, nz ? 0.4 : 10, 'building'); }
       for (let s = 0; s < 5; s++) { const [px, pz] = at(3.6, 6.4); b.add(new THREE.TorusGeometry(0.3, 0.12, 6, 12).rotateX(Math.PI / 2), '#181818', px, 0.12 + s * 0.24, pz); }

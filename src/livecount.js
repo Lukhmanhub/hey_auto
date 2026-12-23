@@ -1,5 +1,5 @@
 // "12 playing live": a small pill at the top of the screen with the number of people driving right now,
-// from /api/live (sessions with a play heartbeat in the last 45 s). Asked every 30 s while the tab is
+// from /api/live (sessions with a play heartbeat in the last 2.5 min). Asked every 60 s while the tab is
 // visible. You count yourself once you're driving, even when your own plays aren't tracked (local, ?notrack).
 import { API } from './analytics.js';
 
@@ -42,7 +42,7 @@ export function liveCount({ playing = () => false } = {}) {
       } catch { /* offline: keep the last number */ }
       show();
     }
-    timer = setTimeout(ask, 30000);
+    timer = setTimeout(ask, 60000);
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ask(); });
   ask();

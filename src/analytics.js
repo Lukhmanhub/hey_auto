@@ -34,8 +34,10 @@ function send(useBeacon) {
 export function track(type, data = {}, onlyOnce = false) {
   if (onlyOnce) { if (once.has(type)) return; once.add(type); }
   queue.push({ t: type, ...data });
-  clearTimeout(track.timer);
-  track.timer = setTimeout(send, type === 'visit' ? 0 : 3000);
+  // batch: every request costs Redis commands, so events wait up to 20 s and go together (the timer isn't
+  // pushed back by later events). The visit and the shift start go at once: the live count needs them.
+  if (type === 'visit' || type === 'start') { clearTimeout(track.timer); track.timer = 0; send(); return; }
+  if (!track.timer) track.timer = setTimeout(() => { track.timer = 0; send(); }, 20000);
 }
 
 function device() {
@@ -108,8 +110,8 @@ export function initAnalytics({ renderer, getStats }) {
   if (document.documentElement.classList.contains('touch') && matchMedia('(orientation: portrait)').matches) track('rotate', {}, true);
   window.addEventListener('error', (e) => track('err', { m: String(e.message || 'error').slice(0, 80) }));
   window.addEventListener('unhandledrejection', (e) => track('err', { m: String(e.reason?.message || e.reason || 'rejection').slice(0, 80) }));
-  // count play time in small slices, so a closed tab never loses more than a few seconds
-  setInterval(beat, 15000);
+  // count play time in one-minute slices (each is ~3 Redis commands); closing the tab sends the rest
+  setInterval(beat, 60000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { beat(); send(true); } });
   window.addEventListener('pagehide', () => { beat(true); send(true); });
 }
@@ -123,7 +125,7 @@ export function setPlaying(on) { if (on === !paused) return; beat(); paused = !o
 function beat(final) {
   if (!playing) return;
   const now = performance.now();
-  const sec = paused || document.hidden ? 0 : Math.min(60, Math.round((now - lastBeat) / 1000));
+  const sec = paused || document.hidden ? 0 : Math.min(120, Math.round((now - lastBeat) / 1000));
   lastBeat = now;
   playSec += sec;
   if (sec > 0 || final) track('beat', { sec, tot: playSec, end: final ? 1 : 0, ...stats() });

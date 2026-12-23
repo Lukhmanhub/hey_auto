@@ -215,23 +215,24 @@ export class OWRules {
         if (e.o) wrongWay = along < 0;
         else if (e.half >= 3.4) {
           const lat = (x - n.qx) * tz - (z - n.qz) * tx;   // + is left of the a→b direction
-          wrongSide = along > 0 ? lat < -0.7 : lat > 0.7;
+          wrongSide = along > 0 ? lat < -1.2 : lat > 1.2;   // clearly over the centre, not just drifting
         }
       }
     }
     this.timers.wrongside = wrongSide ? this.timers.wrongside + dt : 0;
     this.timers.wrongway = wrongWay ? this.timers.wrongway + dt : 0;
-    if (this.timers.wrongside > 3) this.fire('wrongside');
+    if (this.timers.wrongside > 5) this.fire('wrongside');
     if (this.timers.wrongway > WRONG_WAY_GRACE) this.fire('wrongway');
 
     const limit = limitFor(e ?? n?.e);
     const over = player.kmh > limit + 3 && onRoad;
-    this.timers.overspeed = over ? this.timers.overspeed + dt : 0;
-    if (this.timers.overspeed > 1.5) this.fire('overspeed', { title: `Over the ${limit} km/h limit`, detail: `${Math.round(player.kmh)} km/h` });
+    const fineable = player.kmh > limit + 6 && onRoad;   // about 10% over, held for a few seconds
+    this.timers.overspeed = fineable ? this.timers.overspeed + dt : 0;
+    if (this.timers.overspeed > 3) this.fire('overspeed', { title: `Over the ${limit} km/h limit`, detail: `${Math.round(player.kmh)} km/h` });
 
-    const onFoot = player.zone === 'footpath' && moving;
+    const onFoot = player.zone === 'footpath' && Math.abs(v) > 3;   // pulling up at the kerb is fine
     this.timers.footpath = onFoot ? this.timers.footpath + dt : 0;
-    if (this.timers.footpath > 0.8) this.fire('footpath');
+    if (this.timers.footpath > 2) this.fire('footpath');
 
     // red signals: the moment you enter a signalled junction, from the road you came in on
     let box = null, ahead = null;

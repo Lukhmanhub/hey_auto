@@ -1,6 +1,7 @@
 // The real Kochi map for Open World, built from public/maps/kochi/kochi.json (© OpenStreetMap contributors, ODbL).
 // Only the chunks around the player exist as meshes (W3): they're built a few per frame as you drive towards
 // them, and thrown away once they're far behind. Roads, colliders and places are indexed once, up front.
+import { roofs as camRoofs } from '../roofs.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Bucket, signTexture, FONT_ML } from '../util.js';
@@ -178,12 +179,59 @@ export class City {
     this.frustum = new THREE.Frustum(); this._pv = new THREE.Matrix4();
     this.indexRoads();
     this.indexWalls();
+    this.settlePlaces();   // before the chunk index: a place that moves must land in the right chunk
     this.indexChunks();
     this.places = data.places.map((p, i) => ({ ...p, id: i }));
     this.buildGround();
     this.buildAreas();
     this.buildStadium();
     this.lmSpots = this.soundSpots();
+  }
+
+  // how far a point is into the nearest carriageway: > 0 means it is standing on the asphalt
+  intoRoad(x, z) { let m = -99; this.roadGrid.each(x, z, 4, (s) => { const d = s.half - closest(s, x, z).d; if (d > m) m = d; }); return m; }
+  // The map puts each place on the kerb of its nearest road, but its layout runs several metres along that
+  // kerb, and near a junction that runs into the crossing road (auto stands parked on the asphalt). Slide
+  // such a place along its own kerb until its whole layout is clear; if nothing fits, the build below
+  // leaves out the pieces that would stand on the road.
+  settlePlaces() {
+    const step = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
+    const FOOTPRINT = { stand: [step(-3.5, 10.5, 8), [-0.6, 1, 2.4]], chaya: [step(-1.8, 1.8, 2), [0, 2.2, 4.4]], workshop: [step(-4.7, 4.7, 4), [0.5, 4, 7.5]], pump: [step(-8.5, 8.5, 6), [1.5, 6, 12]] };
+    const clear = (pl, x, z, nx, nz) => { const [us, vs] = FOOTPRINT[pl.kind]; for (const u of us) for (const v of vs) if (this.intoRoad(x - nz * u + nx * v, z + nx * u + nz * v) > -0.5) return false; return true; };
+    let moved = 0, stuck = 0;
+    for (const pl of this.data.places) {
+      if (!FOOTPRINT[pl.kind] || clear(pl, pl.x, pl.z, pl.nx, pl.nz)) continue;
+      const own = this.data.edges[pl.edge];
+      let done = false;
+      for (let k = 1; k <= 14 && !done; k++) for (const sgn of [1, -1]) {
+        const sh = sgn * k * 2;
+        const cx = pl.x - pl.nz * sh, cz = pl.z + pl.nx * sh;
+        const n = this.nearestRoad(cx, cz, 30, own ? (e) => e === own : undefined);
+        if (!n || n.d < 0.5) continue;
+        let nx = (cx - n.qx) / n.d, nz = (cz - n.qz) / n.d;
+        if (nx * pl.nx + nz * pl.nz < 0) { nx = -nx; nz = -nz; }   // stay on the same side of the road
+        const off = n.e.half + 1.6, x = n.qx + nx * off, z = n.qz + nz * off;
+        if (!clear(pl, x, z, nx, nz)) continue;
+        Object.assign(pl, { x: +x.toFixed(1), z: +z.toFixed(1), nx: +nx.toFixed(3), nz: +nz.toFixed(3) }); moved++; done = true; break;
+      }
+      if (!done) stuck++;
+    }
+    this.placeFix = { moved, stuck };
+  }
+  // A real building footprint can overlap the widened carriageway. Pull its corners back behind the kerb; if
+  // the road still runs through it after that, leave it out altogether (walls and all).
+  clearOfRoad(b) {
+    const KERB = 0.5, r = b.ring;
+    for (const p of r) {
+      let worst = null;
+      this.roadGrid.each(p[0], p[1], 4, (s) => { const c = closest(s, p[0], p[1]); const into = s.half + KERB - c.d; if (into > 0 && (!worst || into > worst.into)) worst = { into, c }; });
+      if (!worst) continue;
+      if (worst.c.d < 0.3 || worst.into > 3) return false;   // the road runs right through it
+      const k = (worst.c.d + worst.into) / worst.c.d;
+      p[0] = +(worst.c.qx + (p[0] - worst.c.qx) * k).toFixed(2); p[1] = +(worst.c.qz + (p[1] - worst.c.qz) * k).toFixed(2);
+    }
+    for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; for (const f of [0.25, 0.5, 0.75]) if (this.intoRoad(p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f) > 0.2) return false; }
+    return Math.abs(ringArea(r)) > 6;
   }
 
   // ---------- roads ----------
@@ -348,6 +396,7 @@ export class City {
     const st = this.stadiumArea;
     t.list = [];
     for (const b of list) {
+      if (!this.clearOfRoad(b)) continue;
       const c = b.ring.reduce((s, p) => [s[0] + p[0] / b.ring.length, s[1] + p[1] / b.ring.length], [0, 0]);
       b.c = c; b.tile = k;
       if (st && pointInRing(c[0], c[1], st.ring)) continue;   // the stadium is built by hand
@@ -451,6 +500,7 @@ export class City {
     this.group.remove(ch.group);
     ch.group.traverse((o) => { if (o.isMesh || o.isInstancedMesh || o.isLineSegments) { if (!o.userData.shared) o.geometry.dispose(); } });
     this.dynamic = this.dynamic.filter((o) => o.chunk !== k);
+    camRoofs.removeTag(k);
     this.chunks.delete(k);
   }
   buildChunk(k, i, j, lod = 0) {
@@ -825,6 +875,7 @@ export class City {
         const [cx, cz] = at(0, 6);
         b.add(new THREE.BoxGeometry(14, 0.45, 8), '#f4f4f2', cx, 5.45, cz, 0, ry, 0);
         b.add(new THREE.BoxGeometry(14.1, 0.5, 8.1), pl.real ? '#1f4fa0' : '#0f7a3a', cx, 5.05, cz, 0, ry, 0);
+        camRoofs.add(cx, cz, 14.1, 8.1, ry, 4.8, 5.7, key);
         for (const u of [-3, 3]) { const [dx, dz] = at(u, 6); b.add(new THREE.BoxGeometry(0.9, 1.7, 0.6), '#e9e9e6', dx, 0.85, dz, 0, ry, 0); b.add(new THREE.BoxGeometry(0.92, 0.35, 0.62), '#d32f2f', dx, 1.55, dz, 0, ry, 0); this.dynamic.push({ x: dx, z: dz, r: 0.6, tag: 'pole', chunk: key }); }
         pole(-8, 0.4, 5, 0.12, '#9a9a9a');
         const [sx, sz] = at(-8, 0.4);
@@ -835,6 +886,7 @@ export class City {
         // tin-roofed stall: counter, glass jars, the brass samovar, a bench out front
         const [cx, cz] = at(0, 2.6);
         b.add(new THREE.BoxGeometry(3.4, 2.4, 2.4), '#5d8a52', cx, 1.2, cz, 0, ry, 0);
+        { const [rx, rz] = at(0, 2.4); camRoofs.add(rx, rz, 3.8, 4.2, ry, 0, 2.75, key); }
         b.add(new THREE.BoxGeometry(3.6, 0.08, 3.6), '#8c9aa1', ...ofs(at(0, 2.2), 2.6), 0.1, ry, 0);
         const [kx, kz] = at(0, 1.2); b.add(new THREE.BoxGeometry(3.2, 1.0, 0.5), '#6b4a2e', kx, 0.5, kz, 0, ry, 0);
         for (let s = -1; s <= 1; s++) { const [jx, jz] = at(s * 0.55, 1.2); b.add(new THREE.CylinderGeometry(0.14, 0.14, 0.32, 8), '#cfe6ea', jx, 1.16, jz); }
@@ -847,17 +899,25 @@ export class City {
         const [fx, fz] = at(0, 4); paveB.add(new THREE.BoxGeometry(9, 0.06, 7), '#7d7a74', fx, 0.03, fz, 0, ry, 0);
         for (const u of [-4, 4]) for (const v of [1.5, 6.5]) pole(u, v, 3.6, 0.12, '#4a4a48');
         const [cx, cz] = at(0, 4); b.add(new THREE.BoxGeometry(9.4, 0.08, 6), '#8c9aa1', cx, 3.65, cz, 0.04, ry, 0);
+        camRoofs.add(cx, cz, 9.4, 6, ry, 3.55, 3.8, key);
         for (let s = 0; s < 4; s++) { const [tx2, tz2] = at(3.6, 6 - s * 0.05); b.add(new THREE.TorusGeometry(0.3, 0.12, 6, 12).rotateX(Math.PI / 2), '#181818', tx2, 0.12 + s * 0.24, tz2); }
         const m = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.9), sign('works', 'ഓട്ടോ വർക്‌സ്', 'AUTO WORKS · PUNCTURE', '#b71c1c', '#ffeb3b', 512, 128));
         const [mx, mz] = at(0, 1.4); m.position.set(mx, 3.2, mz); m.rotation.y = ry + Math.PI; g.add(m);
       } else if (pl.kind === 'stand') {
         // a shelter with the stand's board, and two autos waiting in the queue
-        for (const u of [-3, 3]) pole(u, 2.4, 2.6, 0.08, '#2a2a2a');
-        const [cx, cz] = at(0, 2.4); b.add(new THREE.BoxGeometry(7, 0.08, 1.8), '#1f6f3a', cx, 2.65, cz, 0, ry, 0);
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.8), sign(`stand${pl.name}`, 'ഓട്ടോ സ്റ്റാൻഡ്', pl.name.slice(0, 26), '#f4c20d', '#111111', 512, 128));
-        m.position.set(cx, 3.1, cz); m.rotation.y = ry + Math.PI; g.add(m);
+        // a piece that would still stand on a road or in a wall (a stand that found no clear kerb) is left out
+        const ok = (u, v) => { const [px, pz] = at(u, v); return this.intoRoad(px, pz) < -0.5 && !this.buildingAt(px, pz); };
+        if (ok(-3, 2.4) && ok(3, 2.4)) for (const u of [-3, 3]) pole(u, 2.4, 2.6, 0.08, '#2a2a2a');
+        const [cx, cz] = at(0, 2.4);
+        if (ok(-3.5, 2.4) && ok(3.5, 2.4)) {
+          b.add(new THREE.BoxGeometry(7, 0.08, 1.8), '#1f6f3a', cx, 2.65, cz, 0, ry, 0);
+          camRoofs.add(cx, cz, 7, 1.8, ry, 2.55, 3.4, key);   // roof and the board above it
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.8), sign(`stand${pl.name}`, 'ഓട്ടോ സ്റ്റാൻഡ്', pl.name.slice(0, 26), '#f4c20d', '#111111', 512, 128));
+          m.position.set(cx, 3.1, cz); m.rotation.y = ry + Math.PI; g.add(m);
+        }
         const am = autoGeometry('#f4c20d', '#151515');
         for (const u of [6, 9.5]) {
+          if (!ok(u - 1.4, -0.6) || !ok(u + 1.4, -0.6)) continue;
           const [ax, az] = at(u, -0.6);
           const a = new THREE.Mesh(am, vcMat); a.position.set(ax, 0, az); a.rotation.y = ry + Math.PI / 2; a.castShadow = true; a.userData.shared = true; g.add(a);
           this.dynamic.push({ x: ax, z: az, r: 1.2, tag: 'vehicle', chunk: key });

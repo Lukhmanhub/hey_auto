@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roofs } from './roofs.js';
 import { N, B, HALF, BOUND, LANDMARKS, gx, blockKind, hasFootpath } from './config.js';
 import { Bucket, signTexture, FONT_PAINT } from './util.js';
 import { onRoad } from './world.js';
@@ -73,6 +74,7 @@ export function buildProps(ctx) {
     if (blockKind(i, j) !== 'town' || prand() > 0.28) continue;
     const x = gx(i) + 21, z = gx(j) + 6.9, sp = SPONSORS[shelters % SPONSORS.length];
     solid.box(4.6, 0.12, 2.4, '#8e979b', x, 2.65, z + 0.2, -0.08, 0, 0);
+    roofs.add(x, z + 0.55, 4.6, 2.6, 0, 0, 2.75);   // the camera rises over it (see roofs.js)
     for (const dx of [-2.1, 2.1]) solid.box(0.12, 2.6, 0.12, '#5b5b58', x + dx, 1.3, z + 1.1);
     solid.box(4.6, 2.2, 0.12, sp[2], x, 1.2, z + 1.2);
     addSign(`shelter${shelters % SPONSORS.length}`, () => signTexture(sp[0], sp[1], sp[2], sp[3], 640, 220, FONT_PAINT), 4.3, 1.45, x, 1.55, z + 1.13, 0, -1);

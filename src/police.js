@@ -14,9 +14,14 @@ const STOP_IN = 9;         // seconds to pull over before it counts as running
 const LOSE_AT = 170;       // metres of road between you and them: they've lost you
 const HEAT = 120;          // seconds the patrols remember your plate after you got away
 const GAP = 7;             // where the jeep stops behind you
+const BACKUP = 2;          // run from a patrol and up to this many more join in over the radio
+const BACKUP_R = 380;      // …from this far away
+const SPACING = 9;         // metres between jeeps in the chase
 
 // fines the police write on the spot: the camera fines where there is one, their own for the rest
-export const POLICE_FINE = { red: 100, wrongway: 100, overspeed: 50, wrongside: 100, footpath: 100, crash: 200, ped: 250, evade: 300 };
+// Drifting over the centre line or touching the footpath at the kerb isn't worth a challan: the patrol only
+// stops you for real offences (the passenger still minds the rest).
+export const POLICE_FINE = { red: 100, wrongway: 100, overspeed: 50, crash: 200, ped: 250, evade: 300 };
 export const POLICE_TITLE = { ...Object.fromEntries(Object.entries(VIOLATIONS).map(([k, v]) => [k, v.title])), evade: 'Didn’t stop for the police', crash: 'Hit a vehicle' };
 
 export const OFFICER = {
@@ -29,8 +34,9 @@ export const OFFICER = {
 const SHIELD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
 
 export class Police {
-  constructor({ sound, los, release, say, cars }) {
-    Object.assign(this, { sound, los, release, say, cars });
+  // route(ax, az, bx, bz) → [{x, z}] along the roads, for backup jeeps coming from elsewhere in town
+  constructor({ sound, los, release, say, cars, route }) {
+    Object.assign(this, { sound, los, release, say, cars, route });
     this.trail = [];         // where you drove: { x, z, c (cumulative metres) }
     this.chase = null;
     this.heat = 0;
@@ -79,7 +85,8 @@ export class Police {
       const p = this.trail[k], d = Math.hypot(p.x - car.pos.x, p.z - car.pos.z);
       if (d < bd && (d < 12 || this.los(car.pos.x, car.pos.z, p.x, p.z))) { bd = d; ti = k; }
     }
-    this.chase = { car, ti: Math.max(0, ti), items, stage: 'pull', timer: STOP_IN, stoppedT: 0, evading: false, lostT: 0, t: 0 };
+    this.chase = { car, ti: Math.max(0, ti), items, stage: 'pull', timer: STOP_IN, stoppedT: 0, evading: false, lostT: 0, t: 0, backups: [], callT: 0 };
+    if (items.some((i) => i.type === 'evade')) this.chase.evading = true;   // they already know the plate: backup comes
     this.sirenOn();
     this.say?.(OFFICER.pull, 'Police');
     this.events.push({ type: 'start', items });
@@ -102,7 +109,20 @@ export class Police {
     }
     ch.t += dt;
     const car = ch.car;
-    const path = this.drive(ch, dt, player);
+    // the jeeps in the chase, nearest you first, keep their distance from the one ahead
+    let path = this.drive(ch, dt, player, GAP + (ch.lead ?? 0));
+    if (ch.evading && ch.stage === 'pull' && (ch.callT -= dt) <= 0) { ch.callT = 2; this.callBackup(ch, player); }
+    const all = [{ f: ch, path }];
+    for (const b of ch.backups) {
+      b.stage = ch.stage;
+      all.push({ f: b, path: b.pts ? this.driveRoute(b, dt, player) : this.drive(b, dt, player, GAP + (b.lead ?? 0)) });
+      this.flash(b.car, true);
+    }
+    all.sort((a, b) => a.path - b.path);
+    // spacing only among the jeeps already on your trail (one still driving over from elsewhere doesn't count)
+    let prev = null;
+    for (const a of all) { if (a.f.pts) continue; a.f.lead = prev === null ? 0 : Math.max(0, prev + SPACING - GAP); prev = a.path; }
+    path = all[0].path;   // the nearest jeep decides when you're caught or lost
     const still = Math.abs(player.speed) < 0.8;
     ch.stoppedT = still ? ch.stoppedT + dt : 0;
     this.flash(car, true);
@@ -117,7 +137,7 @@ export class Police {
       const near = path < GAP + 9;
       if ((near && ch.stoppedT > 1.1) || (ch.evading && path < GAP - 1 && Math.abs(player.speed) < 4)) this.book(ch);
       // lost: a long way back along the road, or out of sight for a while
-      const sees = Math.hypot(car.pos.x - player.pos.x, car.pos.z - player.pos.z) < 90 && this.los(car.pos.x, car.pos.z, player.pos.x, player.pos.z);
+      const sees = [ch, ...ch.backups].some((f) => Math.hypot(f.car.pos.x - player.pos.x, f.car.pos.z - player.pos.z) < 90 && this.los(f.car.pos.x, f.car.pos.z, player.pos.x, player.pos.z));
       ch.lostT = sees ? 0 : ch.lostT + dt;
       if (path > LOSE_AT || ch.lostT > 9) this.escaped(ch);
     } else if (ch.stage === 'booking') {
@@ -132,7 +152,7 @@ export class Police {
   }
 
   // the jeep follows your trail; returns the road distance between it and you
-  drive(ch, dt, player) {
+  drive(ch, dt, player, gap = GAP) {
     const car = ch.car, tr = this.trail;
     if (!tr.length) return 0;
     while (ch.ti < tr.length - 1 && Math.hypot(tr[ch.ti].x - car.pos.x, tr[ch.ti].z - car.pos.z) < 2.5) ch.ti++;
@@ -141,7 +161,7 @@ export class Police {
     let want;
     if (ch.stage === 'booking') want = 0;
     else if (path > 30) want = Math.min(21, Math.max(10, Math.abs(player.speed) + 5));
-    else want = Math.max(0, Math.min(21, (path - GAP) * 1.3));
+    else want = Math.max(0, Math.min(21, (path - gap) * 1.3));
     car.speed += Math.max(-11 * dt, Math.min(6.5 * dt, want - car.speed));
     let step = car.speed * dt;
     for (let guard = 0; step > 1e-3 && guard < 6; guard++) {
@@ -163,10 +183,10 @@ export class Police {
   }
   record(player) {
     const tr = this.trail, p = player.pos, last = tr[tr.length - 1];
-    if (last && Math.hypot(p.x - last.x, p.z - last.z) > 25) { tr.length = 0; if (this.chase) this.chase.ti = 0; }   // a jump (tow, unstick): start a new trail
+    if (last && Math.hypot(p.x - last.x, p.z - last.z) > 25) { tr.length = 0; if (this.chase) { this.chase.ti = 0; for (const b of this.chase.backups) b.ti = 0; } }   // a jump (tow, unstick): start a new trail
     const l = tr[tr.length - 1];
     if (!l || Math.hypot(p.x - l.x, p.z - l.z) > 2) tr.push({ x: p.x, z: p.z, c: l ? l.c + Math.hypot(p.x - l.x, p.z - l.z) : 0 });
-    if (tr.length > 700) { tr.splice(0, 150); if (this.chase) this.chase.ti = Math.max(0, this.chase.ti - 150); }
+    if (tr.length > 700) { tr.splice(0, 150); if (this.chase) for (const f of [this.chase, ...this.chase.backups]) f.ti = Math.max(0, f.ti - 150); }
   }
 
   book(ch) {
@@ -211,8 +231,60 @@ export class Police {
       if (this.chase.stage === 'pull' && Math.abs(player.speed) < 5) this.book(this.chase);
     } else if (!this.chase && !car.ext) this.start(car, player, [{ type: 'crash' }]);
   }
+  // you ran: the patrol radios it in, and jeeps near the road you're on come after you too. They join your
+  // trail where they are (so they keep to the roads like the first one), ahead of it or behind.
+  callBackup(ch, player) {
+    if (ch.backups.length >= BACKUP || !this.trail.length) return;
+    const tr = this.trail, from = Math.max(0, tr.length - 300);
+    const cands = this.cars().filter((c) => !c.ext && !c.towing && c !== ch.car && Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z) < BACKUP_R)
+      .sort((a, b) => Math.hypot(a.pos.x - player.pos.x, a.pos.z - player.pos.z) - Math.hypot(b.pos.x - player.pos.x, b.pos.z - player.pos.z));
+    for (const c of cands) {
+      if (ch.backups.length >= BACKUP) break;
+      let ti = -1, bd = 30;
+      for (let k = tr.length - 1; k >= from; k--) { const d = Math.hypot(tr[k].x - c.pos.x, tr[k].z - c.pos.z); if (d < bd) { bd = d; ti = k; } }
+      // on a road you drove: follow your trail. Elsewhere: drive the roads towards you, then take up the trail
+      const b = { car: c, ti: Math.max(0, ti), stage: ch.stage, lead: 0, pts: null, routeT: 0 };
+      if (ti < 0) { if (!this.route) continue; b.pts = []; b.pi = 0; }
+      c.ext = true; c.speed = Math.max(c.speed, 6);
+      ch.backups.push(b);
+      this.events.push({ type: 'backup', n: ch.backups.length });
+    }
+  }
+  // a backup jeep on its way: along the road route to where you are now (worked out again every couple of
+  // seconds as you move), until it reaches the road you drove; returns its distance to you along the way
+  driveRoute(b, dt, player) {
+    const car = b.car, tr = this.trail;
+    if ((b.routeT -= dt) <= 0) {
+      b.routeT = 2;
+      const r = this.route(car.pos.x, car.pos.z, player.pos.x, player.pos.z) ?? [];
+      b.pts = [...r, { x: player.pos.x, z: player.pos.z }]; b.pi = 0;
+    }
+    // close to your trail (a recent stretch of it): follow it from here like the first jeep
+    for (let k = tr.length - 1; k >= Math.max(0, tr.length - 60); k--) {
+      if (Math.hypot(tr[k].x - car.pos.x, tr[k].z - car.pos.z) < 12) { b.pts = null; b.ti = k; return this.drive(b, dt, player, GAP + (b.lead ?? 0)); }
+    }
+    let left = 0;
+    for (let k = b.pi; k < b.pts.length; k++) { const a = k === b.pi ? car.pos : b.pts[k - 1], q = b.pts[k]; left += Math.hypot(q.x - a.x, q.z - a.z); }
+    const want = b.stage === 'booking' ? 0 : Math.min(19, Math.max(8, left * 0.4));
+    car.speed += Math.max(-11 * dt, Math.min(6 * dt, want - car.speed));
+    let step = car.speed * dt;
+    for (let guard = 0; step > 1e-3 && guard < 6 && b.pi < b.pts.length; guard++) {
+      const p = b.pts[b.pi], dx = p.x - car.pos.x, dz = p.z - car.pos.z, d = Math.hypot(dx, dz);
+      if (d < 0.5) { b.pi++; continue; }
+      const m = Math.min(step, d);
+      car.pos.x += (dx / d) * m; car.pos.z += (dz / d) * m; step -= m;
+      let dh = Math.atan2(dx, dz) - car.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      car.heading += dh * Math.min(1, dt * 6);
+      if (m >= d - 1e-3) b.pi++;
+    }
+    car.mesh.position.set(car.pos.x, 0, car.pos.z);
+    car.mesh.rotation.y = car.heading;
+    for (const w of car.mesh.children) if (w.isMesh && w.userData.wheel) w.rotation.x += (car.speed * dt) / 0.38;
+    return left + 40;   // still coming: never the one that catches or loses you
+  }
   end() {
     const car = this.chase.car;
+    for (const b of this.chase.backups) { this.flash(b.car, false); b.car.ext = false; this.release(b.car); }
     this.chase = null;
     this.flash(car, false);
     this.sirenOff();

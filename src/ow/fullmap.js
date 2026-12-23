@@ -38,6 +38,7 @@ export class FullMap {
     this.on = Object.fromEntries(LAYERS.map((l) => [l.id, l.on]));
     this.cx = 0; this.cz = 0; this.scale = 0.25;   // pixels per metre (CSS px)
     this.sel = null; this.hover = null;
+    this.focus = null;   // a legend category the player clicked: its places stand out, everything else dims
     this.open = false; this.dirty = true;
     this.pointers = new Map();
     this.bindInput();
@@ -128,6 +129,7 @@ export class FullMap {
   // join as you zoom in, and chaya kadas always show when you're tired
   shown(p) {
     if (this.sel === p) return true;
+    if (this.focus && this.focus === (p.kind === 'dest' ? 'dest' : p.kind)) return true;   // the highlighted category: every one, at any zoom
     if (p.kind === 'chaya') return this.scale > 0.55 || this.ctx.tired?.();
     if (p.kind === 'dest') return p.cat === 'hospital' || this.scale > 0.55;
     return true;
@@ -202,29 +204,39 @@ export class FullMap {
         g.fillStyle = '#111511'; g.beginPath(); g.roundRect(x - 4, y - 8, 8, 16, 3); g.fill();
         ['#ff4a3a', '#ffc23a', '#3ee07a'].forEach((c, k) => { g.fillStyle = c; g.beginPath(); g.arc(x, y - 4.5 + k * 4.5, 1.7, 0, 7); g.fill(); });
       }
-      const rc = Math.min(11, Math.max(6, 4 + s * 7));
+      const lawHot = this.focus === 'law', rc = Math.min(11, Math.max(6, 4 + s * 7)) * (lawHot ? 1.25 : 1);
+      g.globalAlpha = this.focus && !lawHot ? 0.22 : 1;
       for (const q of law.cameras) {
         const [x, y] = this.toScreen(q.x, q.z);
         if (x < -20 || y < -20 || x > this.w + 20 || y > this.h + 20) continue;
+        if (lawHot) this.halo(g, x, y, rc, '#ff8a3d');
         this.marker(g, x, y, rc, '#ff8a3d', 'cam', false);
       }
+      g.globalAlpha = 1;
     }
     // places
     const home = this.ctx.home();
     const list = this.visiblePlaces().filter((p) => this.shown(p));
     // smaller markers first, so pumps and workshops sit on top
     const order = { dest: 0, chaya: 1, stand: 2, workshop: 3, pump: 4 };
-    list.sort((a, b) => order[a.kind] - order[b.kind]);
+    const cat = (p) => (p.kind === 'dest' ? 'dest' : p.kind), hot = (p) => this.focus && cat(p) === this.focus;
+    list.sort((a, b) => (hot(a) - hot(b)) || order[a.kind] - order[b.kind]);   // the highlighted ones on top
     const R = Math.min(15, Math.max(8, 6 + s * 9));
+    const labels = [];
     for (const p of list) {
+      g.globalAlpha = this.focus && !hot(p) && p !== this.sel ? 0.22 : 1;
       const [x, y] = this.toScreen(p.x, p.z);
       if (x < -20 || y < -20 || x > this.w + 20 || y > this.h + 20) continue;
       const isHome = home && p.kind === 'stand' && Math.hypot(p.x - home.x, p.z - home.z) < 2;
       const icon = isHome ? 'home' : p.kind === 'dest' ? DEST_ICON[p.cat] ?? 'park' : p.kind;
       const col = p.kind === 'dest' ? DEST_COLOR[p.cat] ?? '#e8e2d0' : LAYERS.find((l) => l.id === p.kind).color;
-      const r = (p === this.sel || p === this.hover ? R * 1.25 : R) * (p.kind === 'dest' && s < 0.3 ? 0.8 : 1) * (isHome ? 1.2 : 1);
+      const r = (p === this.sel || p === this.hover ? R * 1.25 : R) * (p.kind === 'dest' && s < 0.3 && !hot(p) ? 0.8 : 1) * (isHome ? 1.2 : 1) * (hot(p) ? 1.2 : 1);
+      if (hot(p)) { this.halo(g, x, y, r, col); if (s > 0.4 && p.name && x > 0 && y > 0 && x < this.w && y < this.h) labels.push([x, y - r - 12, p.name, col]); }
       this.marker(g, x, y, r, col, icon, p === this.sel);
     }
+    g.globalAlpha = 1;
+    // names of the highlighted places, once zoomed in enough to read them (a few dozen at most)
+    for (const [x, y, name, col] of labels.slice(0, 40)) this.tag(g, x, y, name.length > 28 ? `${name.slice(0, 27)}…` : name, col);
     // the passenger, the drop, the helper and you on top
     const pin = (x, z, col, label) => {
       const [u, v] = this.toScreen(x, z);
@@ -250,6 +262,11 @@ export class FullMap {
     g.fillRect(this.w - 24 - m * s, this.h - 30, m * s, 3);
     g.fillText(m >= 1000 ? `${m / 1000} km` : `${m} m`, this.w - 24, this.h - 38);
     this.dirty = false;
+  }
+  // a soft ring in the category's colour around a highlighted place
+  halo(g, x, y, r, col) {
+    g.save(); g.globalAlpha = 0.35; g.fillStyle = col; g.beginPath(); g.arc(x, y, r + 8, 0, 7); g.fill();
+    g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r + 8, 0, 7); g.stroke(); g.restore();
   }
   marker(g, x, y, r, col, icon, sel) {
     g.fillStyle = '#111511'; g.beginPath(); g.arc(x, y, r + 2.5, 0, 7); g.fill();

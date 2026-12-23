@@ -6,6 +6,11 @@ import { pipeline, dayKey, json, isConfigured, env, credsCheck } from './_store.
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'x-key' };
 export function OPTIONS() { return new Response(null, { status: 204, headers: CORS }); }
 
+// Until this day every counter was also written to h:all. From it on only the daily hashes are written
+// (half the Redis commands), so "all time" = h:all (frozen) + every day since.
+export const CUTOVER = '2026-12-23';
+export const LIVE_MS = 150000;   // a heartbeat every 60 s: playing = one in the last 2.5 minutes
+const SESSIONS = 100;            // newest sessions read for the table (one HGETALL each)
 const toObj = (arr) => { const o = {}; for (let i = 0; i < (arr?.length ?? 0); i += 2) o[arr[i]] = +arr[i + 1] || 0; return o; };
 const merge = (into, h) => { for (const k in h) into[k] = (into[k] || 0) + h[k]; return into; };
 
@@ -25,7 +30,11 @@ export async function GET(request) {
     const uKeys = range === 'all' ? ['u:all'] : days.map((d) => `u:${d}`);
     const pKeys = range === 'all' ? ['p:all'] : days.map((d) => `p:${d}`);
     cmds.push(['PFCOUNT', ...uKeys], ['PFCOUNT', ...pKeys], ['HGETALL', 'h:all'],
-      ['ZCOUNT', 'live', now - 45000, '+inf'], ['ZREVRANGE', 'recent', 0, 299]);
+      ['ZCOUNT', 'live', now - LIVE_MS, '+inf'], ['ZREVRANGE', 'recent', 0, SESSIONS - 1]);
+    // all time: the daily hashes since the cutover that the 30-day chart doesn't already cover
+    const extra = [];
+    if (range === 'all') for (let t = now; dayKey(t) >= CUTOVER; t -= 86400e3) if (!days.includes(dayKey(t))) extra.push(dayKey(t));
+    for (const d of extra) cmds.push(['HGETALL', `h:${d}`]);
     const res = await pipeline(cmds);
 
     const series = days.map((d, i) => {
@@ -33,7 +42,12 @@ export async function GET(request) {
       return { d, visitors: res[i * 3 + 1] || 0, players: res[i * 3 + 2] || 0, visits: h['c:visit'] || 0, rides: h['c:ride'] || 0, playSec: h.playSec || 0, h };
     });
     const base = days.length * 3;
-    const totals = range === 'all' ? toObj(res[base + 2]) : series.reduce((t, s) => merge(t, s.h), {});
+    let totals;
+    if (range === 'all') {
+      totals = toObj(res[base + 2]);
+      for (const s of series) if (s.d >= CUTOVER) merge(totals, s.h);
+      extra.forEach((_, i) => merge(totals, toObj(res[base + 5 + i])));
+    } else totals = series.reduce((t, s) => merge(t, s.h), {});
     const sids = res[base + 4] || [];
 
     // the most recent sessions (inside the range) for the table and the play-time spread

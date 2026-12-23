@@ -719,6 +719,11 @@ html.touch .police-banner { bottom: auto; top: calc(128px / 0.72); left: calc((1
 .townmap canvas { width: min(88vh, 88vw); height: min(88vh, 88vw); border-radius: 20px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); background: #2f4d2a; }
 .townmap .tm-key { position: absolute; left: 24px; bottom: 22px; display: flex; flex-wrap: wrap; gap: 6px 14px; max-width: 46vw; font: 700 14px 'Baloo Chettan 2', sans-serif; color: #e9e4d6; }
 .townmap .tm-key i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.townmap .tm-key button { font: inherit; color: inherit; background: rgba(0, 0, 0, 0.35); border: 0; border-radius: 999px; padding: 3px 10px 2px; cursor: pointer; }
+.townmap .tm-key button:hover { background: rgba(255, 255, 255, 0.12); }
+.townmap .tm-key button.on { background: color-mix(in srgb, var(--c) 28%, rgba(0, 0, 0, 0.5)); box-shadow: inset 0 0 0 1.5px var(--c); }
+.townmap .tm-key button.dim { opacity: 0.5; }
+.townmap .tm-key span { padding: 3px 0 2px; }
 .townmap .tm-x { position: absolute; top: 18px; right: 18px; width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 26px; cursor: pointer; }
 .townmap .tm-hint { position: absolute; right: 24px; bottom: 22px; font: 700 13px 'Baloo Chettan 2', sans-serif; color: #b9b3a3; }
 html.touch .townmap .tm-hint { display: none; }

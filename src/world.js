@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roofs as camRoofs } from './roofs.js';
 import {
   N, B, HALF, BOUND, ROAD_HALF, LANE, KERB, METRO_LINE, CANAL_ROW, SPEED_LIMIT, LANDMARKS, SIGNALS, ONE_WAY_ROWS, ONE_WAY_COLS,
   TOWN, TOWN_ML, gx, blockKind, hasFootpath, isWaterBlock, mulberry32, pick,
@@ -421,6 +422,7 @@ export function buildWorld(scene) {
     if (nx < 0) cx = lx0 + set + d / 2; if (nx > 0) cx = lx0 + lot - set - d / 2;
     teaStalls.push({ x: cx, z: cz, nx, nz });
     const ry = Math.atan2(nx, nz);
+    camRoofs.add(cx, cz, w + 1.1, d + 1.8, ry, 0, h + 0.3);
     const P = (a, b) => [cx + tx * a + nx * b, cz + tz * a + nz * b];
     const put = (bucket, geo, color, a, b, y, rx = 0) => { const [x, z] = P(a, b); bucket.add(geo, color, x, y, z, rx, ry, 0, 1, 1, 1, 'YXZ'); };
     const B3 = (x, y, z) => new THREE.BoxGeometry(x, y, z);

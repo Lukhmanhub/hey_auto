@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roofs } from './roofs.js';
 import { gx, lerp, clamp } from './config.js';
 import { buildWorld } from './world.js';
 import { Post, loadSkies } from './post.js';
@@ -6,13 +7,13 @@ import { VFX } from './vfx.js';
 import { skyAt, lightDirAt, sunDirAt, formatClock, Weather, MINUTES_PER_SECOND } from './daycycle.js';
 import { vehicleLights } from './traffic.js';
 import { loadTukTuk } from './tuktuk.js';
-import { radioNote, stationNote } from './radionote.js';
+import { radioNote, stationNote, radioKey } from './radionote.js';
 import { loadHumans, humansReady, createHuman, updateHumans, setHumanShadowDistance } from './humans.js';
 import { dustScene, dustU } from './dust.js';
 import { Player } from './player.js';
 import { Traffic } from './traffic.js';
 import { Pedestrians } from './pedestrians.js';
-import { Missions } from './missions.js';
+import { Missions, route } from './missions.js';
 import { Rules } from './rules.js';
 import { Police } from './police.js';
 import { N as GN, B as GB, HALF as GHALF, LANE as GLANE, ONE_WAY_ROWS, ONE_WAY_COLS, LANDMARKS, BOUND } from './config.js';
@@ -72,11 +73,11 @@ function saveGfx(level, why) {
   try { localStorage.setItem('heyauto-gfx', String(level)); } catch { /* private mode */ }
   stats.track('err', { m: `gfx ${why} → level ${level} · ${gfx.gpu}`.slice(0, 80) });
 }
-// Phones throw the GPU context away when the browser goes to the background or runs short of memory.
-// The effect chain and the sky's lighting can't be rebuilt in place (that's the empty blue / blinking
-// screen), so reload the page once the player is looking at it again. If it died while they were
-// playing, it's probably memory: step the graphics down a level first.
-if (TOUCH) {
+// Browsers throw the GPU context away when they run short of GPU memory (phones also when the tab goes to
+// the background; desktops with many tabs or a busy GPU). The effect chain and the sky's lighting can't be
+// rebuilt in place (that's the empty blue / blinking screen), so reload the page once the player is looking
+// at it again. If it died while they were playing, it's probably memory: step the graphics down a level first.
+{
   let lost = false;
   const reload = () => { if (lost && !document.hidden) location.reload(); };
   canvas.addEventListener('webglcontextlost', (e) => {
@@ -110,8 +111,8 @@ function frameFlatness() {
 const frameIsBlank = () => frameFlatness() > 0.85;
 // called after each rendered frame: checks a handful of frames after start-up (and after each step down)
 function checkGfx() {
-  if (!TOUCH || gfx.checks >= 12 || document.hidden) return;
-  if (++gfx.frame % 20) return;
+  if (gfx.checks >= 12 || document.hidden) return;   // phones and desktops: a GPU can fail on either
+  if (++gfx.frame < 120 || gfx.frame % 20) return;   // the first couple of seconds are black while the town loads: not a fault
   gfx.checks++;
   if (frameIsBlank()) gfx.blanks++;
   if (gfx.blanks >= 2) {
@@ -297,6 +298,7 @@ const police = new Police({
   release: (c) => traffic.rejoin(c),
   say: (line, who) => hud.say(line, who),
   cars: () => traffic.cars.filter((c) => c.police),
+  route: (ax, az, bx, bz) => route(ax, az, bx, bz),
 });
 police.ask = asker;
 const rules = new Rules(world, (v) => {
@@ -346,8 +348,8 @@ window.addEventListener('keydown', (e) => {
   if (!running || e.repeat) return;
   if (e.code === 'KeyH') actions.horn(true);
   if (e.code === 'KeyC') actions.camera();
-  // radio: Q on/off · , and . change station · [ and ] volume
-  if (e.code === 'KeyQ') actions.radioPower();
+  // radio: tap Q for the next station, hold it to switch off · , and . change station · [ and ] volume
+  if (e.code === 'KeyQ') qKey.down();
   if (e.code === 'Comma' || e.code === 'Period') actions.radio(e.code === 'Comma');
   if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
     const r = sound.radio; if (!r) return;
@@ -367,7 +369,10 @@ window.addEventListener('keydown', (e) => {
     else actions.pause();
   }
 });
+const qKey = radioKey(() => sound.radio, (r) => stationNote(r));
+window.addEventListener('blur', () => qKey.cancel());
 window.addEventListener('keyup', (e) => {
+  if (e.code === 'KeyQ') qKey.up();
   if (KEYS[e.code]) input[KEYS[e.code]] = false;
   if (e.code === 'KeyH') actions.horn(false);
   if (e.code === 'KeyV') mp.talk(false);
@@ -485,6 +490,7 @@ function policeEvents() {
   for (const e of police.events.splice(0)) {
     if (e.type === 'start') { haptic(0.2, 120); stats.track('police', { k: 'start', v: e.items[0]?.type }); }
     if (e.type === 'evading') hud.toast('warn', 'You didn’t stop for the police', `₹300 more if they catch you`);
+    if (e.type === 'backup') hud.toast('warn', e.n > 1 ? 'Another patrol joins the chase' : 'Backup is coming', 'The police radioed your auto in');
     if (e.type === 'escaped') { hud.toast('warn', 'You lost the police', 'Patrols know your auto for the next 2 minutes'); stats.track('police', { k: 'escaped' }); }
     if (e.type === 'booked') {
       const what = e.items.map((i) => i.title).join(' · ');
@@ -782,10 +788,18 @@ let mapOpen = false;
 const tmEl = document.createElement('div');
 tmEl.className = 'townmap'; tmEl.hidden = true;
 tmEl.innerHTML = `<canvas></canvas><button class="tm-x" aria-label="Close the map">×</button>
-  <div class="tm-key"><span><i style="background:#fff"></i>You</span><span><i style="background:#ffd23f"></i>Pick up</span><span><i style="background:#3ee07a"></i>Drop</span><span><i style="background:#ff4a3a"></i>Signal</span><span><i style="background:#9fc4ff"></i>One-way</span><span><i style="background:#2a5cff"></i>Police chasing you</span><span><i style="background:#2fd36c"></i>Chaya kada</span><span><i style="background:#4fa3d9"></i>Petrol pump</span><span><i style="background:#c77dff"></i>Workshop</span></div>
+  <div class="tm-key">${[['you', '#fff', 'You'], ['pickup', '#ffd23f', 'Pick up'], ['drop', '#3ee07a', 'Drop'], ['places', '#ffffff', 'Places to go'], ['signal', '#ff4a3a', 'Signal'], ['police', '#2a5cff', 'Police chasing you'], ['chaya', '#2fd36c', 'Chaya kada'], ['pump', '#4fa3d9', 'Petrol pump'], ['workshop', '#c77dff', 'Workshop']].map(([k, c, n]) => `<button type="button" data-k="${k}" style="--c:${c}" aria-pressed="false"><i style="background:${c}"></i>${n}</button>`).join('')}<span><i style="background:#9fc4ff"></i>One-way</span></div>
   <div class="tm-hint"><kbd>M</kbd> <kbd>Esc</kbd> close</div>`;
 document.body.appendChild(tmEl);
 tmEl.querySelector('.tm-x').addEventListener('click', () => townMap(false));
+// a click on the key highlights that kind of thing on the map (and dims the rest); a second click clears it
+let tmFocus = null;
+tmEl.querySelectorAll('.tm-key button').forEach((b) => b.addEventListener('click', (e) => {
+  e.stopPropagation();
+  tmFocus = tmFocus === b.dataset.k ? null : b.dataset.k;
+  tmEl.querySelectorAll('.tm-key button').forEach((x) => { const on = x.dataset.k === tmFocus; x.classList.toggle('on', on); x.classList.toggle('dim', !!tmFocus && !on); x.setAttribute('aria-pressed', String(on)); });
+  drawTownMap();
+}));
 tmEl.addEventListener('click', (e) => { if (e.target === tmEl) townMap(false); });
 function townMap(on) {
   if (on === mapOpen || (on && (!running || paused))) return;
@@ -800,6 +814,9 @@ function drawTownMap() {
   cv.width = cv.height = Math.round(css * dpr);
   const x = cv.getContext('2d'), S = cv.width, k = S / (BOUND * 2);
   const P = (v) => (v + BOUND) * k;
+  // highlighting (see the key): the chosen kind gets bigger with a ring of its colour, the rest fade
+  const A = (kind) => { x.globalAlpha = tmFocus && tmFocus !== kind ? 0.25 : 1; return tmFocus === kind ? 1.6 : 1; };
+  const ring = (kind, px, py, r, col) => { if (tmFocus !== kind) return; x.save(); x.globalAlpha = 0.35; x.fillStyle = col; x.beginPath(); x.arc(px, py, r + 8 * dpr, 0, Math.PI * 2); x.fill(); x.restore(); };
   x.imageSmoothingQuality = 'high';
   x.drawImage(hud.static, 0, 0, S, S);
   x.lineJoin = 'round'; x.lineCap = 'round';
@@ -809,24 +826,43 @@ function drawTownMap() {
     x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 9 * dpr; path(); x.stroke();
     x.strokeStyle = col; x.lineWidth = 5 * dpr; path(); x.stroke();
   }
-  for (const s of world.signals) { x.fillStyle = '#ff4a3a'; x.strokeStyle = '#111'; x.lineWidth = 2 * dpr; x.beginPath(); x.arc(P(s.x), P(s.z), 5 * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); }
-  for (const p of services.places) { x.fillStyle = PLACE_COL[p.kind]; x.strokeStyle = '#111'; x.lineWidth = 2 * dpr; x.beginPath(); x.arc(P(p.x), P(p.z), (p.kind === 'chaya' ? 5 : 7) * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  let z = A('signal');
+  for (const s of world.signals) { ring('signal', P(s.x), P(s.z), 5 * dpr * z, '#ff4a3a'); x.fillStyle = '#ff4a3a'; x.strokeStyle = '#111'; x.lineWidth = 2 * dpr; x.beginPath(); x.arc(P(s.x), P(s.z), 5 * dpr * z, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  for (const p of services.places) { z = A(p.kind); const r = (p.kind === 'chaya' ? 5 : 7) * dpr * z; ring(p.kind, P(p.x), P(p.z), r, PLACE_COL[p.kind]); x.fillStyle = PLACE_COL[p.kind]; x.strokeStyle = '#111'; x.lineWidth = 2 * dpr; x.beginPath(); x.arc(P(p.x), P(p.z), r, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  x.globalAlpha = tmFocus ? 0.25 : 1;
   if (help.mesh) { x.fillStyle = '#fff'; x.strokeStyle = '#111'; x.lineWidth = 2 * dpr; x.beginPath(); x.arc(P(help.mesh.position.x), P(help.mesh.position.z), 7 * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); }
-  const pin = (p, col) => { if (!p) return; x.fillStyle = col; x.strokeStyle = '#111'; x.lineWidth = 3 * dpr; x.beginPath(); x.arc(P(p.x), P(p.z), 9 * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); };
-  if (missions.state === 'pickup') pin(missions.spot, '#ffd23f');
-  if (missions.state === 'riding') pin(missions.dest, '#3ee07a');
+  const pin = (p, col, kind) => { if (!p) return; const z = A(kind); ring(kind, P(p.x), P(p.z), 9 * dpr * z, col); x.fillStyle = col; x.strokeStyle = '#111'; x.lineWidth = 3 * dpr; x.beginPath(); x.arc(P(p.x), P(p.z), 9 * dpr * z, 0, Math.PI * 2); x.fill(); x.stroke(); };
+  if (missions.state === 'pickup' || missions.state === 'asking') pin(missions.spot, '#ffd23f', 'pickup');
+  if (missions.state === 'riding') pin(missions.dest, '#3ee07a', 'drop');
   // landmarks
   x.font = `800 ${Math.max(8, Math.min(13, css / 60)) * dpr}px "Baloo Chettan 2", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
   for (const key in LANDMARKS) {
     const [i, j] = key.split(',').map(Number);
     const lx = P(gx(i) + GB / 2), ly = P(gx(j) + GB / 2);
+    A('places');
+    if (tmFocus === 'places') {   // the places passengers ask for, as bold pills
+      const w = x.measureText(LANDMARKS[key].short).width + 16 * dpr, h = 20 * dpr;
+      x.fillStyle = '#ffd23f'; x.strokeStyle = '#111'; x.lineWidth = 2 * dpr; x.beginPath(); x.roundRect(lx - w / 2, ly - h / 2, w, h, h / 2); x.fill(); x.stroke();
+      x.fillStyle = '#111'; x.fillText(LANDMARKS[key].short, lx, ly);
+      continue;
+    }
     x.lineWidth = 4 * dpr; x.strokeStyle = 'rgba(0,0,0,.75)'; x.strokeText(LANDMARKS[key].short, lx, ly);
     x.fillStyle = '#fff'; x.fillText(LANDMARKS[key].short, lx, ly);
   }
   const chase = police.chasing;
+  A('police');
   if (chase) { x.fillStyle = '#2a5cff'; x.strokeStyle = '#fff'; x.lineWidth = 2.5 * dpr; x.beginPath(); x.arc(P(chase.pos.x), P(chase.pos.z), 7 * dpr, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  // friends on your stand: their auto as a coloured arrow with their name
+  for (const o of hud.others ?? []) {
+    x.save(); x.translate(P(o.x), P(o.z)); x.rotate(-o.h + Math.PI); x.globalAlpha = o.away ? 0.5 : 1;
+    x.fillStyle = o.color; x.strokeStyle = '#111'; x.lineWidth = 2.5 * dpr;
+    const b = 10 * dpr; x.beginPath(); x.moveTo(0, -b); x.lineTo(b * 0.75, b * 0.75); x.lineTo(0, b * 0.35); x.lineTo(-b * 0.75, b * 0.75); x.closePath(); x.fill(); x.stroke();
+    x.restore();
+    if (o.name) { x.lineWidth = 4 * dpr; x.strokeStyle = 'rgba(0,0,0,.8)'; x.strokeText(o.name, P(o.x), P(o.z) - 18 * dpr); x.fillStyle = o.color; x.fillText(o.name, P(o.x), P(o.z) - 18 * dpr); }
+  }
   // you
-  x.save(); x.translate(P(player.pos.x), P(player.pos.z)); x.rotate(-player.heading + Math.PI);
+  const zy = A('you'); ring('you', P(player.pos.x), P(player.pos.z), 12 * dpr * zy, '#ffffff');
+  x.save(); x.translate(P(player.pos.x), P(player.pos.z)); x.rotate(-player.heading + Math.PI); x.scale(zy, zy);
   x.fillStyle = '#fff'; x.strokeStyle = '#111'; x.lineWidth = 3 * dpr;
   const a = 12 * dpr; x.beginPath(); x.moveTo(0, -a); x.lineTo(a * 0.75, a * 0.75); x.lineTo(0, a * 0.35); x.lineTo(-a * 0.75, a * 0.75); x.closePath(); x.fill(); x.stroke();
   x.restore();
@@ -1255,7 +1291,8 @@ function step(dt) {
         if (!daddyCalled) { daddyCalled = true; setTimeout(() => { hud.toast('info', 'No case filed', 'Daddy made one phone call'); daddyCalled = false; }, 4200); }
       } else {
         if (c.police) police.rammed(c, player);
-        if (!towing) rules.fire('crash');
+        // only your fault counts: you were moving and hit them properly (a car running into you is theirs)
+        if (!towing && Math.abs(player.speed) >= 1 && e.impact >= 2.5) rules.fire('crash');
         // you ran into them: they want it settled. A light knock, or theirs: they just shout.
         const yours = Math.abs(player.speed) >= 1 && e.impact >= 2.5 && !towing && !c.police && c.type !== 'elephant';
         if (!(yours && driverAsk(c, t))) setTimeout(() => hud.bubble(pick(DRIVER_HIT[c.type] ?? DRIVER_HIT.car), WHO[c.type] ?? 'Driver', carTarget(c), carH(c), 'driver'), 350);
@@ -1276,7 +1313,7 @@ function step(dt) {
       const p = e.person;
       sound.crash(3);
       haptic(1, 380, 0.9);
-      rules.fire('ped');
+      if (Math.abs(player.speed) > 2) rules.fire('ped');   // someone stepping into a stopped or creeping auto isn't on you
       const line = e.footpath && Math.random() < 0.5 ? PED_HIT_FOOTPATH : pick(PED_HIT);
       hud.bubble(line, 'Pedestrian', pedTarget(p), 0.9, 'street', 4.5);
       bystanders(p, 2).forEach((b, k) => setTimeout(() => hud.bubble(pick(BYSTANDER), 'Bystander', pedTarget(b), 2.1, 'bystander', 4), 900 + k * 1100));
@@ -1368,28 +1405,50 @@ function step(dt) {
   hud.updateBubbles(dt);
 }
 
+let camRev = false, camLift = 0;
+const CAB_EYE = [0, 1.66, 0.28, 1.45], CAB_EYE_TUK = [0, 1.35, 0.55, 1.2];
 function updateCamera(dt) {
   const m = player.m;
   if (window.__camOverride) { const c = window.__camOverride; camera.position.set(...c.pos); camera.lookAt(...c.look); camera.fov = c.fov ?? 40; camera.updateProjectionMatrix(); return; }   // dev/screenshot hook
   m.driver.visible = camMode !== 2;
   if (camMode === 2) {
     m.body.updateMatrixWorld(true);
-    camera.position.copy(m.body.localToWorld(tmpV.set(0, 1.66, 0.28)));
-    camera.lookAt(m.body.localToWorld(tmpV.set(0, 1.45, 12)));
+    // the driver's eyes, under the canopy (higher up, the dark canopy lining filled the top of the screen)
+    const e = window.__cabEye ?? (m.tuk ? CAB_EYE_TUK : CAB_EYE);
+    camera.position.copy(m.body.localToWorld(tmpV.set(e[0], e[1], e[2])));
+    camera.lookAt(m.body.localToWorld(tmpV.set(0, e[3], 12)));
     camera.fov = 72;
   } else {
     // lag the camera heading a little so turns feel weighty; swing round when reversing
-    let target = player.heading + (player.speed < -1 ? Math.PI : 0);
+    camRev = player.speed < -2.2 ? true : player.speed > -0.4 ? false : camRev;   // hysteresis: no swinging back and forth at walking pace
+    let target = player.heading + (camRev ? Math.PI : 0);
     let d = target - camHeading;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     camHeading += d * Math.min(1, dt * 4.5);
     const far = camMode === 1;
     let dist = far ? 11 : camCfg.dist, h = far ? 5.2 : camCfg.height;
     // pull in if a building is between the auto and the camera
-    for (let s = 1; s <= 6; s++) {
-      const k = (dist * s) / 6;
+    // every 20 cm: a compound wall or a shelter's back wall is only a hand's width thick
+    for (let s = 1, n = Math.ceil(dist / 0.2); s <= n; s++) {
+      const k = (dist * s) / n;
       if (world.colliders.inside(player.pos.x - Math.sin(camHeading) * k, player.pos.z - Math.cos(camHeading) * k, BLOCKING)) { dist = Math.max(2.2, k - 1.2); break; }
     }
+    // pulled in close (a wall behind the camera, often when reversing): rise and look over the canopy, not
+    // through the tinted windscreen, which would fill the screen blue-grey
+    if (dist < 4.2) h += (4.2 - dist) * 0.9;
+    // never sit in a low roof (bus shelter, chaya kada, stand shelter, pump canopy): come in closer to the
+    // auto if that clears it, otherwise rise over it, smoothly
+    {
+      const sx = Math.sin(camHeading), sz = Math.cos(camHeading);
+      const blocked = (dd, hh) => Math.max(roofs.clearY(player.pos.x - sx * dd, player.pos.z - sz * dd, player.y + hh), roofs.clearY(player.pos.x - sx * dd / 2, player.pos.z - sz * dd / 2, player.y + hh, 0.4));
+      if (blocked(dist, h)) for (let dd = dist - 0.5; dd >= 2.6; dd -= 0.5) if (!blocked(dd, h + (4.2 - Math.min(4.2, dd)) * 0.9)) { h += (Math.min(4.2, dist) - Math.min(4.2, dd)) * 0.9; dist = dd; break; }
+      const cx = player.pos.x - sx * dist, cz = player.pos.z - sz * dist, cy = player.y + h;
+      const need = blocked(dist, h);
+      const want = need ? need - cy : 0;
+      camLift += (want - camLift) * Math.min(1, dt * (want > camLift ? 14 : 3));
+      h += camLift;
+    }
+    if (m.glass) m.glass.visible = Math.hypot(camPos.x - player.pos.x, camPos.z - player.pos.z) > 3;
     const want = tmpV.set(player.pos.x - Math.sin(camHeading) * dist, player.y + h, player.pos.z - Math.cos(camHeading) * dist);
     camPos.lerp(want, 1 - Math.exp(-dt * 10));
     camera.position.copy(camPos);

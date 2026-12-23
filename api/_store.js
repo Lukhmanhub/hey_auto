@@ -57,6 +57,7 @@ function mem([cmd, key, ...a]) {
     case 'PFADD': { const s = get(() => new Set()); const n = s.size; a.forEach((x) => s.add(x)); return s.size > n ? 1 : 0; }
     case 'PFCOUNT': { const u = new Set(); for (const k of [key, ...a]) for (const x of db.get(k) ?? []) u.add(x); return u.size; }
     case 'ZADD': { const z = get(() => new Map()); z.set(a[1], +a[0]); return 1; }
+    case 'ZREM': { const z = db.get(key); if (!z) return 0; let n = 0; for (const m of a) if (z.delete(m)) n++; return n; }
     case 'ZCOUNT': { const z = db.get(key); if (!z) return 0; const lo = a[0] === '-inf' ? -Infinity : +a[0], hi = a[1] === '+inf' ? Infinity : +a[1]; return [...z.values()].filter((v) => v >= lo && v <= hi).length; }
     case 'ZREMRANGEBYSCORE': { const z = db.get(key); if (!z) return 0; const hi = +a[1]; let n = 0; for (const [m, v] of z) if (v <= hi) { z.delete(m); n++; } return n; }
     case 'ZREMRANGEBYRANK': { const z = db.get(key); if (!z) return 0; const sorted = [...z].sort((x, y) => x[1] - y[1]); const end = +a[1] < 0 ? sorted.length + +a[1] : +a[1]; sorted.slice(+a[0], end + 1).forEach(([m]) => z.delete(m)); return 0; }

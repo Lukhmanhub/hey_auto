@@ -2,6 +2,11 @@
 //   h:<day> / h:all   hash of counters ("c:visit", "dev:phone", "fine:red", "fareSum" …)
 //   u:<day> / u:all   unique visitors (HyperLogLog)    p:<day> / p:all   unique players
 //   s:<session>       one session's summary            recent / live     sorted sets by time
+//
+// Upstash bills every Redis command (a pipeline or a Lua script saves nothing), so one request issues as
+// few as it can: each counter field once per request (h:<day> only; h:all is frozen, see stats.js), one
+// HSET for the session, and the expiries and trims only when a session starts. A 60 s heartbeat then
+// costs 3 commands: HINCRBY playSec, HSET session, ZADD live.
 import { pipeline, dayKey, json } from './_store.js';
 
 const YEAR = 400 * 86400;
@@ -29,8 +34,10 @@ export async function POST(request) {
   try { city = str(request.cf?.city || decodeURIComponent(request.headers.get('x-vercel-ip-city') || ''), 32); } catch { /* bad encoding */ }
 
   const cmds = [];
-  const inc = (field, by = 1) => { if (!by) return; for (const h of [`h:${D}`, 'h:all']) cmds.push(['HINCRBY', h, field, Math.round(by)]); };
-  const sess = (...kv) => cmds.push(['HSET', `s:${sid}`, ...kv.map(String)]);
+  const counts = new Map(), fields = new Map();
+  let live = false, started = false;
+  const inc = (field, by = 1) => { if (by) counts.set(field, (counts.get(field) || 0) + Math.round(by)); };
+  const sess = (...kv) => { for (let i = 0; i < kv.length; i += 2) fields.set(kv[i], String(kv[i + 1])); };
 
   for (const e of events) {
     switch (e?.t) {
@@ -40,6 +47,7 @@ export async function POST(request) {
         for (const k of ['dev', 'os', 'br', 'src', 'host', 'tz', 'gpu', 'scr']) inc(`${k}:${str(e[k], 32)}`);
         inc(`geo:${geo}`);
         cmds.push(['PFADD', `u:${D}`, vid], ['PFADD', 'u:all', vid]);
+        started = true;
         sess('ts', now, 'last', now, 'dev', str(e.dev), 'os', str(e.os), 'br', str(e.br), 'src', str(e.src), 'geo', geo, 'city', city, 'ret', e.ret ? 1 : 0, 'gpu', str(e.gpu, 32));
         cmds.push(['ZADD', 'recent', now, sid]);
         break;
@@ -49,8 +57,9 @@ export async function POST(request) {
       case 'start':
         inc('c:start');
         inc(`q:${str(e.q)}`); inc(`lang:${str(e.l)}`); inc(`hud:${str(e.hud)}`);
-        cmds.push(['PFADD', `p:${D}`, vid], ['PFADD', 'p:all', vid]);
+        cmds.push(['PFADD', `p:${D}`, vid], ['PFADD', 'p:all', vid], ['EXPIRE', `p:${D}`, YEAR]);
         sess('started', 1, 'q', str(e.q));
+        live = true;   // live from the first moment of driving, not from the first heartbeat a minute later
         break;
       case 'day': inc(`day:${str(e.k)}`); break;
       case 'pickup': inc('c:pickup'); break;
@@ -70,18 +79,24 @@ export async function POST(request) {
       case 'mp': inc(`mp:${str(e.k, 12)}`); break;
       case 'err': inc('c:err'); inc(`err:${str(e.m, 60)}`); break;
       case 'beat': {
-        const sec = num(e.sec, 60);
+        const sec = num(e.sec, 120);
         inc('playSec', sec);
         sess('last', now, 'dur', num(e.tot, 86400), 'rides', num(e.rides, 999), 'net', Math.round(Math.max(-99999, Math.min(99999, +e.net || 0))), 'fines', num(e.fines, 99999));
-        if (!e.end) cmds.push(['ZADD', 'live', now, sid]);
+        live = !e.end;
         break;
       }
       default: break;
     }
   }
-  cmds.push(
-    ['EXPIRE', `h:${D}`, YEAR], ['EXPIRE', `u:${D}`, YEAR], ['EXPIRE', `p:${D}`, YEAR], ['EXPIRE', `s:${sid}`, 90 * 86400],
-    ['ZREMRANGEBYSCORE', 'live', '-inf', now - 60000],
+  const h = `h:${D}`;
+  for (const [f, by] of counts) cmds.push(['HINCRBY', h, f, by]);
+  if (fields.size) cmds.push(['HSET', `s:${sid}`, ...[...fields].flat()]);
+  if (live) cmds.push(['ZADD', 'live', now, sid]);
+  else if ([...events].some((e) => e?.t === 'beat' && e.end)) cmds.push(['ZREM', 'live', sid]);
+  // housekeeping once per session, not on every heartbeat
+  if (started) cmds.push(
+    ['EXPIRE', h, YEAR], ['EXPIRE', `u:${D}`, YEAR], ['EXPIRE', `s:${sid}`, 90 * 86400],
+    ['ZREMRANGEBYSCORE', 'live', '-inf', now - 180000],
     ['ZREMRANGEBYRANK', 'recent', 0, -1001],   // keep the newest 1000 sessions
   );
   try { await pipeline(cmds); } catch (err) { return json({ ok: false, error: String(err.message) }, 500, CORS); }

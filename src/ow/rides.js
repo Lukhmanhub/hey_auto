@@ -61,12 +61,13 @@ export class Rides {
   }
   chooseDest(from) {
     const pool = this.city.places.filter((p) => (p.kind === 'dest' || p.kind === 'stand' || (p.kind === 'chaya' && p.real)) && p.name);
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0; k < 60; k++) {
       const d = pool[Math.floor(Math.random() * pool.length)];
       const straight = Math.hypot(d.x - from.x, d.z - from.z);
-      if (straight < 450 || straight > 2400) continue;
+      // a short hop across town: about 1 to 2 minutes of driving (players found 3-4 km trips dragged on)
+      if (straight < 250 || straight > 1100) continue;
       const r = this.graph.route(from.x, from.z, d.x, d.z);
-      if (!r || r.len < 600 || r.len > 3600) continue;
+      if (!r || r.len < 350 || r.len > 1500) continue;
       return { place: d, route: r };
     }
     return null;

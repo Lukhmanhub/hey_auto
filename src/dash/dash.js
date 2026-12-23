@@ -43,10 +43,27 @@ document.querySelectorAll('#range button').forEach((b) => b.addEventListener('cl
   load();
 }));
 
+// Every read costs Redis commands (a full one ~130), so the dashboard reloads everything every 5 minutes
+// and only while you're looking at it; in between, the "live now" chip reads the edge-cached live count.
+const LIVE_API = API.replace(/stats$/, 'live');
+let liveT = 0;
+async function liveTick() {
+  clearTimeout(liveT);
+  liveT = setTimeout(liveTick, 60000);
+  if (document.hidden) return;
+  try {
+    const j = await (await fetch(LIVE_API)).json();
+    if (typeof j.live === 'number' && $('#live-n')) { $('#live-n').textContent = j.live; $('#live').classList.toggle('on', j.live > 0); }
+  } catch { /* keep the last number */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastLoad > 300000) load(); });
+let lastLoad = 0;
 async function load() {
   document.querySelectorAll('#range button').forEach((b) => b.classList.toggle('on', b.dataset.r === range));
   clearTimeout(timer);
-  timer = setTimeout(load, 30000);
+  timer = setTimeout(() => (document.hidden ? null : load()), 300000);
+  lastLoad = Date.now();
+  if (!liveT) liveT = setTimeout(liveTick, 60000);
   let data;
   try {
     const r = await fetch(`${API}?range=${range}`, { headers: key ? { 'x-key': key } : {} });

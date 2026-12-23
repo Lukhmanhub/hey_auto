@@ -1,6 +1,5 @@
 // Cloudflare Pages Function: /heyauto/api/live → the same handler as on Vercel (api/live.js).
-// Every player asks every 30 s, so the answer is kept in the edge cache for 15 s (60 s when the store is
-// down): one Redis read serves everyone instead of one per player.
+// Every player asks every 60 s, so the answer is kept in the edge cache for 60 s: one Redis read serves everyone instead of one per player.
 import { GET, OPTIONS } from '../../../api/live.js';
 import { setEnv } from '../../../api/_store.js';
 

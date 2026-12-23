@@ -58,12 +58,12 @@ export class Rules {
       if (Math.abs(along) > 1.2) {
         const ow = info.axis === 'z' ? ONE_WAY_COLS[info.line] : ONE_WAY_ROWS[info.line];
         if (ow !== undefined) wrongWay = s !== ow;
-        else wrongSide = info.axis === 'z' ? info.lat * s < -0.7 : info.lat * s > 0.7;
+        else wrongSide = info.axis === 'z' ? info.lat * s < -1.2 : info.lat * s > 1.2;   // clearly over the centre, not just drifting
       }
     }
     this.timers.wrongside = wrongSide ? this.timers.wrongside + dt : 0;
     this.timers.wrongway = wrongWay ? this.timers.wrongway + dt : 0;
-    if (this.timers.wrongside > 3) this.fire('wrongside');
+    if (this.timers.wrongside > 5) this.fire('wrongside');
     // a few seconds' grace to notice the warning and turn back before the camera fines you
     if (this.timers.wrongway > WRONG_WAY_GRACE) this.fire('wrongway');
 
@@ -95,13 +95,16 @@ export class Rules {
       }
     }
 
+    // the usual tolerance: about 10% over the limit, held for a few seconds (the HUD still warns sooner)
     const over = player.kmh > SPEED_LIMIT + 3 && player.zone === 'road';
-    this.timers.overspeed = over ? this.timers.overspeed + dt : 0;
-    if (this.timers.overspeed > 1.5) this.fire('overspeed', { detail: `${Math.round(player.kmh)} km/h` });
+    const fineable = player.kmh > SPEED_LIMIT + 6 && player.zone === 'road';
+    this.timers.overspeed = fineable ? this.timers.overspeed + dt : 0;
+    if (this.timers.overspeed > 3) this.fire('overspeed', { detail: `${Math.round(player.kmh)} km/h` });
 
-    const onFoot = player.zone === 'footpath' && moving;
+    // pulling onto the footpath to pick someone up is fine; driving along it isn't
+    const onFoot = player.zone === 'footpath' && Math.abs(v) > 3;
     this.timers.footpath = onFoot ? this.timers.footpath + dt : 0;
-    if (this.timers.footpath > 0.8) this.fire('footpath');
+    if (this.timers.footpath > 2) this.fire('footpath');
 
     // red signals: detect the moment we enter a signalled junction box
     for (const s of this.world.signals) {

@@ -152,6 +152,19 @@ export class Hud {
       x.fillStyle = p.color; x.strokeStyle = '#111'; x.lineWidth = 2.5;
       x.beginPath(); x.arc(sx, sy, 7, 0, Math.PI * 2); x.fill(); x.stroke();
     }
+    // the passenger you accepted (a yellow pin with a person in it) and, once aboard, where they're going
+    const paxPin = (wx, wz, fill, person) => {
+      let [sx, sy] = toScreen(wx, wz);
+      const dx = sx - C, dy = sy - C, dd = Math.hypot(dx, dy), rim = R - 11;
+      if (dd > rim) { sx = C + (dx / dd) * rim; sy = C + (dy / dd) * rim; }
+      x.fillStyle = fill; x.strokeStyle = '#111'; x.lineWidth = 2.5;
+      x.beginPath(); x.arc(sx, sy, 9, 0, Math.PI * 2); x.fill(); x.stroke();
+      x.fillStyle = '#111';
+      if (person) { x.beginPath(); x.arc(sx, sy - 3, 2.6, 0, Math.PI * 2); x.fill(); x.beginPath(); x.arc(sx, sy + 5, 4.6, Math.PI, 0); x.fill(); }
+      else { x.fillRect(sx - 3, sy - 5, 1.8, 10); x.beginPath(); x.moveTo(sx - 1.2, sy - 5); x.lineTo(sx + 5, sy - 2.5); x.lineTo(sx - 1.2, sy); x.fill(); }
+    };
+    if (missions.spot && (missions.state === 'pickup' || missions.state === 'asking')) paxPin(missions.spot.x, missions.spot.z, '#ffd23f', true);
+    if (riding && missions.dest) paxPin(missions.dest.x, missions.dest.z, '#3ee07a', false);
     x.fillStyle = 'rgba(255,255,255,.85)';
     for (const c of traffic.cars) {
       const [sx, sy] = toScreen(c.pos.x, c.pos.z);
@@ -443,7 +456,7 @@ export class Hud {
     $('radio').classList.toggle('on', playing);
     $('radio').classList.toggle('is-live', !!info?.live);
     const panel = info
-      ? `<div class="big">${info.live ? 'LIVE ' : 'FM '}${info.freq}</div><b>${esc(info.name)}</b><span>${esc(info.ml)}</span><span>${esc(info.live && info.status !== 'Live' ? info.status || 'Tuning…' : info.genre)}</span><div class="keys"><kbd>,</kbd><kbd>.</kbd> station · <kbd>[</kbd><kbd>]</kbd> volume · <kbd>Q</kbd> off</div>`
+      ? `<div class="big">${info.live ? 'LIVE ' : 'FM '}${info.freq}</div><b>${esc(info.name)}</b><span>${esc(info.ml)}</span><span>${esc(info.live && info.status !== 'Live' ? info.status || 'Tuning…' : info.genre)}</span><div class="keys"><kbd>,</kbd><kbd>.</kbd> station · <kbd>[</kbd><kbd>]</kbd> volume · hold <kbd>Q</kbd> off</div>`
       : `<div class="big">FM ----</div><b>Radio off</b><div class="keys"><kbd>Q</kbd> to turn on</div>`;
     if (panel !== this.lastRadio) { $('r-panel').innerHTML = panel; this.lastRadio = panel; }
   }

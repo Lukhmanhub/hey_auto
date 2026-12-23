@@ -34,7 +34,30 @@ export function radioNote(title, detail = '', state = 'on') {
 // what's on now, as a note
 export function stationNote(radio, keys = true) {
   const info = radio?.info;
-  if (!info) { radioNote('Radio off', keys ? 'Q to turn it on' : '', 'off'); return; }
+  if (!info) { radioNote('Radio off', keys ? 'Tap Q to turn it on' : '', 'off'); return; }
   const status = info.live ? (info.status === 'Live' ? 'Live' : info.status || 'Tuning…') : info.genre;
   radioNote(`${info.freq} · ${info.name}`, status, info.live && info.status === 'Live' ? 'live' : 'on');
+}
+
+// Q: a tap tunes the next station (or switches the radio on), holding it for most of a second switches it off.
+// Shared by Standard and Open World; `note(radio)` shows what happened.
+export function radioKey(getRadio, note) {
+  const HOLD = 700;
+  let t = 0, held = false;
+  return {
+    down() {
+      if (t) return;
+      held = false;
+      t = setTimeout(() => { held = true; const r = getRadio(); if (r?.info) { r.power(); note(r); } }, HOLD);
+    },
+    up() {
+      if (!t) return;
+      clearTimeout(t); t = 0;
+      if (held) return;
+      const r = getRadio(); if (!r) return;
+      if (r.info) r.next(); else r.power();
+      note(r);
+    },
+    cancel() { clearTimeout(t); t = 0; },
+  };
 }
