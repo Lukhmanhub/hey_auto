@@ -31,7 +31,12 @@ export async function pipeline(cmds) {
     body: JSON.stringify(cmds),
   });
   if (!r.ok) throw new Error(`redis ${r.status}`);
-  return (await r.json()).map((x) => x.result);
+  const out = await r.json();
+  // Upstash answers 200 even when a command fails (a read-only token, a wrong type…): say so instead of
+  // pretending the write landed
+  const bad = out.find((x) => x?.error);
+  if (bad) throw new Error(`redis: ${String(bad.error).slice(0, 120)}`);
+  return out.map((x) => x.result);
 }
 
 // Days are counted in India time — that's where most drivers are.
