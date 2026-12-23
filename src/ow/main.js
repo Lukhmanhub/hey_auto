@@ -33,6 +33,7 @@ import { Law, OWRules } from './law.js';
 import { Police } from '../police.js';
 import { Ask } from '../ask.js';
 import { CityNet } from './citynet.js';
+import { micHelp } from '../multiplayer.js';
 import { liveCount } from '../livecount.js';
 import { pick, DRIVER_HIT, driverQuestion, DRIVER_REPLY, SETTLE } from '../dialogues.js';
 import { notice } from '../notice.js';
@@ -256,6 +257,31 @@ const cityNet = new CityNet(scene, {
   onLeave: (who) => { if (running) note('info', `${who.name} left the city`, ''); },
 });
 const live = liveCount({ playing: () => running, count: () => cityNet.count, label: 'driving in Kochi' });
+// voice: hold V (or TALK on a phone) to talk to the drivers around you, as on a Standard stand
+cityNet.on('talk', (on) => {
+  if (!on) return;
+  const n = cityNet.hearers().length;
+  note('info', 'On air', n ? `${n} driver${n > 1 ? 's' : ''} near you can hear you` : 'Nobody close enough to hear · drive up to another auto');
+});
+cityNet.on('mic', (st, who) => {
+  if (st === 'denied') { $('mic-help-t').textContent = micHelp(who); $('mic-help').hidden = false; }
+  if (st === 'silent') note('warn', 'Your mic is silent', 'Check it isn’t muted, or pick the right microphone in your browser');
+  if (st === 'blocked') note('info', `${who?.name ?? 'A driver'} is talking`, TOUCH ? 'Tap the screen to hear them' : 'Click or press any key to hear them');
+});
+$('mic-x').addEventListener('click', () => { $('mic-help').hidden = true; });
+$('mic-try').addEventListener('click', async () => {
+  const r = await cityNet.askMic();
+  if (r.ok) { $('mic-help').hidden = true; note('info', 'Microphone on', TOUCH ? 'Hold TALK to speak' : 'Hold V to speak'); }
+  else $('mic-help-t').textContent = micHelp(r.reason);
+});
+{
+  const b = document.querySelector('[data-ow-talk]');
+  const up = () => { b.classList.remove('on'); cityNet.talk(false); };
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.classList.add('on'); navigator.vibrate?.(10); cityNet.talk(true); });
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+  // the TALK button shows once you're in the shared city
+  setInterval(() => document.documentElement.classList.toggle('mp', running && cityNet.online), 1000);
+}
 const actions = {
   horn: (on) => horn(on),
   camera: () => { camMode = (camMode + 1) % 3; },
@@ -271,6 +297,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') { toggleMap(true); return; }
   if (e.code === 'KeyR') unstickT = performance.now();
   if (e.code === 'KeyH') horn(true);
+  if (e.code === 'KeyV') cityNet.talk(true);
   if (e.code === 'KeyC') actions.camera();
   if (e.code === 'KeyE') acceptRide();
   if (e.code === 'KeyX') rides.decline();
@@ -280,8 +307,8 @@ window.addEventListener('keydown', (e) => {
   if ((e.code === 'Comma' || e.code === 'Period') && sound.radio) { e.code === 'Comma' ? sound.radio.prev() : sound.radio.next(); stationNote(sound.radio); }
 });
 const qKey = radioKey(() => sound.radio, (r) => stationNote(r));
-window.addEventListener('keyup', (e) => { if (e.code === 'KeyQ') qKey.up(); if (KEYS[e.code]) input[KEYS[e.code]] = false; if (e.code === 'KeyH') horn(false); if (e.code === 'KeyR') unstickT = 0; });
-window.addEventListener('blur', () => { qKey.cancel(); for (const k in input) input[k] = false; releaseTouch(); horn(false); });
+window.addEventListener('keyup', (e) => { if (e.code === 'KeyV') cityNet.talk(false); if (e.code === 'KeyQ') qKey.up(); if (KEYS[e.code]) input[KEYS[e.code]] = false; if (e.code === 'KeyH') horn(false); if (e.code === 'KeyR') unstickT = 0; });
+window.addEventListener('blur', () => { qKey.cancel(); if (cityNet.talkHeld) cityNet.talk(false); for (const k in input) input[k] = false; releaseTouch(); horn(false); });
 initTouch(actions);
 $('ow-map-big').addEventListener('click', () => toggleMap(true));
 
@@ -1233,4 +1260,4 @@ function makeClouds() {
 if (save.fresh) setupScreen(); else welcomeScreen();
 
 // handy for testing from the console
-window.__ow = { law, rules, police, fmap, toggleMap, setWaypoint, unstick, get waypoint() { return waypoint; }, city, graph, player, traffic, rides, care, help, save, sound, camera, scene, post, setPaused, enter, get hour() { return gameHour; } };
+window.__ow = { cityNet, law, rules, police, fmap, toggleMap, setWaypoint, unstick, get waypoint() { return waypoint; }, city, graph, player, traffic, rides, care, help, save, sound, camera, scene, post, setPaused, enter, get hour() { return gameHour; } };

@@ -6,12 +6,14 @@ import * as THREE from 'three';
 import { autoGeometry, vcMat, makePerson, poseSeated, tuktukReady, tukTrafficAuto } from '../models.js';
 import { viewSize } from '../view.js';
 import { COLORS } from './save.js';
+import { Multiplayer, HEAR } from '../multiplayer.js';
 
 const Q = new URLSearchParams(location.search);
 const SERVER = Q.has('localstand') ? 'ws://localhost:8787' : 'wss://hey-auto-stand.stand-server.workers.dev';
 const ROOMS = 4;              // room 1 first; the next only when one is full
 const RATE = 5;               // position updates a second
 const clean = (s) => String(s || '').replace(/[<>]/g, '').trim().slice(0, 14) || 'Driver';
+const VOICE_TO = HEAR * 1.5;  // your voice goes to the drivers this close (it fades out by HEAR on their side)
 
 export class CityNet {
   constructor(scene, { onJoin, onLeave } = {}) {
@@ -23,6 +25,9 @@ export class CityNet {
     this.remotes = new Map();    // id → the auto we draw for them
     this.sendT = 0;
     this._v = new THREE.Vector3();
+    // voice (push to talk), the same as a Standard stand: see the methods borrowed from Multiplayer below
+    this.handlers = {}; this.voices = new Map();
+    this.mic = null; this.talkHeld = false; this.talking = false;
     this.tags = document.createElement('div'); this.tags.id = 'city-tags';
     Object.assign(this.tags.style, { position: 'fixed', inset: '0', overflow: 'hidden', pointerEvents: 'none', zIndex: '4' });
     document.body.appendChild(this.tags);
@@ -39,6 +44,20 @@ export class CityNet {
     const out = [];
     for (const r of this.remotes.values()) if (r.seen && performance.now() - r.last < 10000) out.push({ x: r.pos.x, z: r.pos.z, h: r.heading, color: r.m.color, name: r.m.name });
     return out;
+  }
+
+  on(type, fn) { (this.handlers[type] ??= []).push(fn); return this; }
+  emit(type, ...a) { for (const fn of this.handlers[type] ?? []) fn(...a); }
+  get active() { return this.online; }
+  send(msg) { this.raw(msg); }
+  member(id) { return this.roster.get(id); }
+  // the drivers who can hear you right now
+  hearers(d = VOICE_TO) { const out = []; for (const r of this.remotes.values()) if (r.seen && performance.now() - r.last < 6000 && this.player && Math.hypot(r.pos.x - this.player.pos.x, r.pos.z - this.player.pos.z) < d) out.push(r.id); return out; }
+  // voice goes only to the drivers near you, not the whole city
+  flush(end) {
+    const to = this.hearers();
+    if (to.length && (this.fill || end)) this.send({ t: 'v', to, d: toB64(this.buf.subarray(0, this.fill)), n: this.seq++, e: end ? 1 : 0 });
+    this.fill = 0;
   }
 
   start(name, paint) {
@@ -96,7 +115,8 @@ export class CityNet {
         if (who) this.onLeave?.(who);
         return;
       }
-      case 's': this.remote(m.from)?.push(m);
+      case 's': this.remote(m.from)?.push(m); return;
+      case 'v': this.hear(m);
     }
   }
 
@@ -123,11 +143,11 @@ export class CityNet {
     this.scene.add(root);
     const tag = document.createElement('div');
     tag.className = 'mp-tag';
-    tag.innerHTML = '<i></i><b></b><small></small>';
+    tag.innerHTML = '<i></i><b></b><span class="mic"></span><small></small>';
     tag.querySelector('i').style.background = m.color;
     tag.querySelector('b').textContent = m.name;
     this.tags.appendChild(tag);
-    r = { id, m, root, flag, pax, tag, pos: new THREE.Vector3(), target: new THREE.Vector3(), vel: 0, heading: 0, targetH: 0, last: 0, seen: false, s: {} };
+    r = { id, m, root, flag, pax, tag, voiceUntil: 0, pos: new THREE.Vector3(), target: new THREE.Vector3(), vel: 0, heading: 0, targetH: 0, last: 0, seen: false, s: {} };
     r.push = (s) => {
       r.s = s; r.target.set(s.x, 0, s.z); r.targetH = s.h; r.vel = s.v; r.last = performance.now();
       if (!r.seen) { r.pos.copy(r.target); r.heading = s.h; r.seen = true; root.visible = true; }
@@ -142,14 +162,16 @@ export class CityNet {
     r.flag.geometry.dispose(); r.flag.material.dispose();
     r.tag.remove();
     this.remotes.delete(id);
+    this.voices.delete(id);
   }
 
   // every frame; returns a bump if you drove into another player
   update(dt, player, camera, { riding = false, live = true } = {}) {
+    this.player = player;
     if (!this.online) return null;
     if ((this.sendT -= dt) <= 0) {
       this.sendT = 1 / RATE;
-      this.raw({ t: 's', x: player.pos.x, z: player.pos.z, h: player.heading, v: player.speed, p: riding ? 1 : 0 });
+      this.raw({ t: 's', x: player.pos.x, z: player.pos.z, h: player.heading, v: player.speed, p: riding ? 1 : 0, k: this.talking ? 1 : 0 });
     }
     const now = performance.now(), [W, H] = viewSize();
     let bump = null;
@@ -184,8 +206,23 @@ export class CityNet {
         r.tag.style.transform = `translate(${((v.x + 1) / 2) * W}px, ${((1 - v.y) / 2) * H}px) translate(-50%, -100%) scale(${sc})`;
         const sm = r.tag.querySelector('small'), txt = d > 30 ? `${Math.round(d)} m` : '';
         if (sm.textContent !== txt) sm.textContent = txt;
+        r.tag.classList.toggle('talk', now < r.voiceUntil || !!r.s.k);
+        r.tag.classList.toggle('far', !!r.s.k && d > HEAR);
+      }
+      // their voice: full up close, fading out towards HEAR, panned to where they are
+      const vo = this.voices.get(r.id);
+      if (vo) {
+        const g = d < HEAR * 0.4 ? 1 : Math.max(0, 1 - (d - HEAR * 0.4) / (HEAR * 0.6));
+        const rx = Math.cos(player.heading), rz = -Math.sin(player.heading);
+        const pan = d > 0.5 ? Math.max(-1, Math.min(1, (-(dx * rx + dz * rz) / d) * 0.7)) : 0;
+        vo.gain.gain.setTargetAtTime(g * 1.3, vo.ctx.currentTime, 0.08);
+        vo.pan.pan.setTargetAtTime(pan, vo.ctx.currentTime, 0.08);
       }
     }
     return bump;
   }
 }
+
+// push to talk, the mic, the radio chirps and playing voices back: exactly Standard's (multiplayer.js)
+for (const k of ['audio', 'chirp', 'talk', 'askMic', 'openMic', 'closeMic', 'capture', 'hear']) CityNet.prototype[k] = Multiplayer.prototype[k];
+const toB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); };

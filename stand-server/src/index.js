@@ -137,6 +137,7 @@ export class Stand {
 // driver's own game keeps its money, rides and save; nothing here is trusted beyond a name and a colour.
 const CITY_MAX = 60;
 const NEAR = 600, FAR_EVERY = 5;
+const VOICE_R = 150;            // metres: voice is never relayed further than this
 const CITY_AWAY_MS = 15000;
 const PAINTS = new Set(['yellow', 'green', 'black', 'sky', 'red', 'white']);   // src/ow/save.js COLORS
 const TAGS = ['#f7c600', '#4fc3f7', '#ff7a59', '#8bdc65', '#d39cff', '#ff6fae', '#5ee0c8', '#ffb74d'];
@@ -178,12 +179,20 @@ export class City {
   }
 
   onMessage(me, ws, raw) {
-    if (me.ws !== ws || typeof raw !== 'string' || raw.length > 600) return;
+    if (me.ws !== ws || typeof raw !== 'string' || raw.length > 4000) return;   // a voice chunk is ~1.6 kB
     let m;
     try { m = JSON.parse(raw); } catch { return; }
+    if (m.t === 'v') {
+      // push to talk: only to the drivers the speaker names, and only those really near them
+      const to = Array.isArray(m.to) ? m.to.slice(0, 30) : [];
+      const str = JSON.stringify({ t: 'v', from: me.id, d: String(m.d ?? '').slice(0, 3000), n: m.n | 0, e: m.e ? 1 : 0 });
+      for (const id of to) { const o = this.members.get(id); if (o && o !== me && Math.hypot(o.x - me.x, o.z - me.z) < VOICE_R) this.send(o, str); }
+      return;
+    }
+    if (raw.length > 600) return;
     if (m.t === 's') {
       // only numbers we understand go on; positions are clamped to the map's size
-      const s = { t: 's', x: num(m.x, 20000), z: num(m.z, 20000), h: num(m.h, 100), v: num(m.v, 60), p: m.p ? 1 : 0, from: me.id };
+      const s = { t: 's', x: num(m.x, 20000), z: num(m.z, 20000), h: num(m.h, 100), v: num(m.v, 60), p: m.p ? 1 : 0, k: m.k ? 1 : 0, from: me.id };
       me.x = s.x; me.z = s.z; me.s = s; me.k++;
       const str = JSON.stringify(s), far = me.k % FAR_EVERY === 0;
       for (const o of this.members.values()) if (o !== me && (far || Math.hypot(o.x - me.x, o.z - me.z) < NEAR)) this.send(o, str);
