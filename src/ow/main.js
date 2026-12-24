@@ -2,7 +2,7 @@
 // your own auto, energy, petrol and repairs, and progress saved in this browser. Phase 1 of the PRD:
 // one player; the city's clock and weather already come from the city (the same for everyone, set by
 // nobody), so the shared city of Phase 2 can take them over unchanged.
-import { guardContext, blankWatch } from '../gpuguard.js';
+import { guardContext, blankWatch, clearWatch } from '../gpuguard.js';
 import { roofs } from '../roofs.js';
 import * as THREE from 'three';
 import { cheatKeys, cheatField } from '../cheats.js';
@@ -138,6 +138,7 @@ const graph = new Graph(city);
 const post = new Post(renderer, scene, camera, { mobile: TOUCH, level: gfxLevel });
 // a blank (one-colour) picture: step the graphics down until there is one (see gpuguard.js)
 const blankCheck = blankWatch(renderer, { level: () => gfxLevel, step: (l) => { gfxLevel = l; post.setLevel(l); }, track: (m) => stats.track('err', { m: `gfx ${m} · ow`.slice(0, 80) }) });
+const clearCheck = clearWatch(renderer, { level: () => gfxLevel, step: (l) => { gfxLevel = l; post.setLevel(l); }, track: (m) => stats.track('err', { m: `gfx ${m} · ow`.slice(0, 80) }) });
 if (TOUCH) post.maxDpr = 1.25;
 const [skies] = await Promise.all([skiesP, tukP]);
 scene.environment = skies.clear;
@@ -1450,7 +1451,7 @@ function frame(now) {
   camera.updateMatrixWorld();
   city.cull(camera, scene.fog.far);
   post.render(dt);
-  blankCheck();
+  blankCheck(); clearCheck();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

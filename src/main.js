@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { guardContext } from './gpuguard.js';
+import { guardContext, clearWatch } from './gpuguard.js';
 import { roofs } from './roofs.js';
 import { gx, lerp, clamp } from './config.js';
 import { buildWorld } from './world.js';
@@ -232,6 +232,8 @@ await fontsReady();
 await humansP;
 const world = buildWorld(scene);
 const post = new Post(renderer, scene, camera, { mobile: TOUCH, level: gfx.level });
+// a see-through frame at any time in the session (see gpuguard.js): draw without the effect chain from then on
+const clearCheck = clearWatch(renderer, { level: () => gfx.level, step: (l) => { saveGfx(l, 'see-through frame'); post.setLevel(l); } });
 if (TOUCH) post.maxDpr = 1.25;
 const vfx = new VFX(scene);
 const [skies] = await Promise.all([skiesP, tukP]);
@@ -1573,7 +1575,7 @@ function frame(now) {
   if (!paused) updateHumans(dt, camera);
   if (++fitTick % 30 === 0) fitView();   // phones don't always fire resize (toolbars, zoom, rotation)
   post.render(dt);
-  checkGfx();
+  checkGfx(); clearCheck();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

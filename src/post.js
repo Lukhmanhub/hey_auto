@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import {
   EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode,
-  VignetteEffect, LUT3DEffect, LookupTexture, HueSaturationEffect, BrightnessContrastEffect,
+  VignetteEffect, LUT3DEffect, LookupTexture, HueSaturationEffect, BrightnessContrastEffect, ShaderPass,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 
@@ -32,6 +32,29 @@ export function keralaGrade({ warmth = 1, lift = 0.95, greens = 1.1, size = 32 }
   return lut;
 }
 
+// One pixel that isn't a number (a shader dividing by zero on some GPUs, seen from the driver's seat on a
+// friend's MacBook) is smeared over the whole frame by the bloom blur: every pixel turns into "nothing", the
+// canvas goes see-through and only the page's blue shows. This pass, right after the scene is drawn, turns
+// any such pixel black so it stays one pixel. The tests are written three ways because shader compilers
+// like to "optimise" a plain isnan() away.
+function nanGuard() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { inputBuffer: { value: null } },
+    depthTest: false, depthWrite: false, toneMapped: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 1.0, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D inputBuffer; varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(inputBuffer, vUv).rgb;
+        bool ranged = all(greaterThan(c, vec3(-1.0e4))) && all(lessThan(c, vec3(1.0e6)));   // false for NaN and ±Inf
+        bool same = c.r == c.r && c.g == c.g && c.b == c.b;
+        bool num = !(isnan(c.r) || isnan(c.g) || isnan(c.b) || isinf(c.r) || isinf(c.g) || isinf(c.b));
+        gl_FragColor = vec4(ranged && same && num ? clamp(c, 0.0, 6.0e4) : vec3(0.0), 1.0);
+      }`,
+  });
+  return new ShaderPass(mat, 'inputBuffer');
+}
+
 export class Post {
   // Phones can be put on a safer graphics level (main.js does it when a phone shows a blank screen):
   //   level 0 = full chain · 1 = no multisampling, no AO, small shadows · 2 = no post chain at all
@@ -43,6 +66,7 @@ export class Post {
     const [w, h] = viewSize();
     this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: level ? 0 : Math.min(mobile ? 2 : 4, renderer.capabilities.maxSamples) });
     this.composer.addPass(new RenderPass(scene, camera));
+    this.composer.addPass(nanGuard());
 
     this.ao = new N8AOPostPass(scene, camera, w, h);
     // contact shadows lean blue, like the sky they're hidden from

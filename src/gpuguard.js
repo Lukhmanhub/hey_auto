@@ -93,3 +93,23 @@ export function blankWatch(renderer, { level, step, track }) {
     }
   };
 }
+
+// The whole session long (desktop, where the canvas can be see-through): a frame whose pixels are all fully
+// transparent is the effect chain putting out "nothing", and the page's blue shows instead of the game.
+// Two such looks in a row and the graphics step down a level (level 2 draws without the chain), right away,
+// without a reload. Costs five one-pixel reads a second. Call after every rendered frame.
+const _a = new Uint8Array(4);
+export function clearWatch(renderer, { level, step, track }) {
+  const gl = renderer.getContext();
+  if (!gl.getContextAttributes()?.alpha) return () => {};
+  let frame = 0, hits = 0;
+  return () => {
+    if (++frame % 60 || document.hidden || level() >= 2) return;
+    renderer.setRenderTarget(null);
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    let clear = 0;
+    for (const [u, v] of [[0.5, 0.5], [0.2, 0.25], [0.8, 0.25], [0.2, 0.75], [0.8, 0.75]]) { gl.readPixels(Math.floor(w * u), Math.floor(h * v), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, _a); if (_a[3] === 0) clear++; }
+    hits = clear === 5 ? hits + 1 : 0;
+    if (hits >= 2) { hits = 0; saveLevel(2); step(2); track?.('see-through frame → level 2'); }
+  };
+}
