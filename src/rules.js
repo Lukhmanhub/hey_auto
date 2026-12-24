@@ -96,10 +96,10 @@ export class Rules {
     }
 
     // the usual tolerance: about 10% over the limit, held for a few seconds (the HUD still warns sooner)
-    const over = player.kmh > SPEED_LIMIT + 3 && player.zone === 'road';
+    const over = false;
     const fineable = player.kmh > SPEED_LIMIT + 6 && player.zone === 'road';
-    this.timers.overspeed = fineable ? this.timers.overspeed + dt : 0;
-    if (this.timers.overspeed > 3) this.fire('overspeed', { detail: `${Math.round(player.kmh)} km/h` });
+    // no speeding fines any more (players asked for the speed limit to go); `over` is kept for the AI camera flash
+    this.timers.overspeed = 0; void fineable;
 
     // pulling onto the footpath to pick someone up is fine; driving along it isn't
     const onFoot = player.zone === 'footpath' && Math.abs(v) > 3;

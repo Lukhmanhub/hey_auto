@@ -225,10 +225,10 @@ export class OWRules {
     if (this.timers.wrongway > WRONG_WAY_GRACE) this.fire('wrongway');
 
     const limit = limitFor(e ?? n?.e);
-    const over = player.kmh > limit + 3 && onRoad;
+    const over = false;
     const fineable = player.kmh > limit + 6 && onRoad;   // about 10% over, held for a few seconds
-    this.timers.overspeed = fineable ? this.timers.overspeed + dt : 0;
-    if (this.timers.overspeed > 3) this.fire('overspeed', { title: `Over the ${limit} km/h limit`, detail: `${Math.round(player.kmh)} km/h` });
+    // no speeding fines any more (players asked for the speed limit to go)
+    this.timers.overspeed = 0; void fineable;
 
     const onFoot = player.zone === 'footpath' && Math.abs(v) > 3;   // pulling up at the kerb is fine
     this.timers.footpath = onFoot ? this.timers.footpath + dt : 0;

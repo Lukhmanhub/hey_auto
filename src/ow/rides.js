@@ -37,7 +37,7 @@ export class Rides {
       return g;
     };
     this.beam = beam;   // main.js borrows it for the route marker
-    this.pickBeam = beam('#ffd23f');
+    this.pickBeam = beam('#2ea8ff');   // the same blue as the route to the passenger (fullmap ROUTE_COL)
     this.dropBeam = beam('#2fd36c');
   }
   get busy() { return this.state !== 'idle'; }
@@ -65,9 +65,9 @@ export class Rides {
       const d = pool[Math.floor(Math.random() * pool.length)];
       const straight = Math.hypot(d.x - from.x, d.z - from.z);
       // a short hop across town: about 1 to 2 minutes of driving (players found 3-4 km trips dragged on)
-      if (straight < 250 || straight > 1100) continue;
+      if (straight < 200 || straight > 750) continue;   // short city hops: players found 1 km+ trips dragged
       const r = this.graph.route(from.x, from.z, d.x, d.z);
-      if (!r || r.len < 350 || r.len > 1500) continue;
+      if (!r || r.len < 280 || r.len > 1000) continue;
       return { place: d, route: r };
     }
     return null;

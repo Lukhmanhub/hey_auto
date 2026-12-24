@@ -10,6 +10,7 @@ Every third-party asset in the game, with its licence and what we changed. Add a
 | DSEG7 Classic font (fare meter digits) | `public/fonts/` | keshikan | SIL Open Font License 1.1 (`DSEG-LICENSE.txt`) | None |
 | Baloo Chettan 2, Anek Malayalam, Manjari, Noto Sans Devanagari, Share Tech Mono | Google Fonts (linked) | Ek Type; Ek Type; Santhosh Thottingal; Google; Carrois Apostrophe | SIL Open Font License 1.1 | None |
 | Kochi map data (both maps) | `public/maps/` | © OpenStreetMap contributors | ODbL 1.0 (`public/maps/kochi/LICENSE.txt`) | Simplified and squeezed; credited on screen |
+| Neighbourhood names on the city map | `src/ow/districts.js` | © OpenStreetMap contributors | ODbL 1.0 | place=suburb/quarter/neighbourhood in the map area, fetched Dec 2026; credited on screen |
 | Sounds | `public/sounds/` | — | — | No recorded sounds ship today: all audio is synthesised in `src/audio.js` |
 
 ## To confirm before release

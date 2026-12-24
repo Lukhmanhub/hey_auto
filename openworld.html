@@ -39,6 +39,7 @@
       <div class="ow-clock"><b id="ow-clock">07:30</b><small id="ow-ap">AM</small><span id="ow-wx"></span></div>
       <div class="ow-map"><canvas id="minimap" width="352" height="352"></canvas><button class="ow-map-x" id="ow-map-big" aria-label="Open the city map"></button><span class="ow-map-key" aria-hidden="true"><kbd>M</kbd> Map</span></div>
       <button class="ow-wp" id="ow-wp" hidden><span class="wp-dot"></span><span id="wp-text"></span><span class="wp-x" aria-label="Remove route">×</span></button>
+      <button class="ow-micchip" id="ow-micchip" data-st="off" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg><span id="ow-mictext">Mic off</span></button>
       <div class="ow-road" id="ow-road"></div>
       <a class="ow-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
     </div>
@@ -46,7 +47,7 @@
     <div class="ow-speed"><b id="ow-kmh">0</b><small>km/h</small></div>
     <!-- the road you're on: its speed limit, an AI camera ahead, the next signal -->
     <div class="ow-law" id="ow-law">
-      <span class="ow-limit" id="ow-limit" title="Speed limit">50</span>
+      <span class="ow-limit" id="ow-limit" title="Speed limit" hidden>50</span>
       <span class="ow-cam" id="ow-cam" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg>AI camera</span>
       <span class="ow-sig" id="ow-sig" hidden><i></i><b></b></span>
     </div>
@@ -104,6 +105,7 @@
     <canvas id="fm-canvas"></canvas>
     <aside class="fm-side">
       <div class="fm-head"><span class="ml">കൊച്ചി</span><b>Kochi</b><small>Kaloor to MG Road</small></div>
+      <div class="fm-drivers" id="fm-drivers"></div>
       <div class="fm-legend" id="fm-legend"></div>
       <div class="fm-near">
         <small>Route to the nearest</small>
@@ -117,7 +119,7 @@
     </div>
     <button class="x-close fm-x" id="fm-x" aria-label="Close the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <a class="fm-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
-    <div class="fm-hints"><span>Drag to move</span><span>Scroll to zoom</span><span>Click a place for a route</span><span><kbd>M</kbd> <kbd>Esc</kbd> close</span></div>
+    <div class="fm-hints"><span>Drag to move</span><span>Scroll to zoom</span><span>Click a place or a driver for a route</span><span><kbd>M</kbd> <kbd>Esc</kbd> close</span></div>
   </div>
 
   <div id="ow-loading" class="overlay">
@@ -154,6 +156,18 @@
     </div>
   </div>
 
+  <!-- ===== The microphone, asked for before you drive in: Kochi is shared, drivers talk ===== -->
+  <div id="ow-mic" class="overlay" hidden>
+    <div class="card ow-small ow-mic-card">
+      <div class="ow-mic-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></div>
+      <div class="logo"><span class="ml">മൈക്ക് ഓൺ ആക്കൂ</span><span class="en">Talk to drivers in Kochi</span></div>
+      <p class="tag">Kochi is shared with every player. Turn on your microphone so the drivers near you can hear you. You’re only on air while you hold <b class="k-desk">V</b><b class="k-touch">TALK</b>.</p>
+      <p class="ow-mic-help" id="om-help" hidden></p>
+      <button id="om-allow" class="primary ow-go">Allow microphone</button>
+      <button id="om-skip" class="ow-mic-skip" type="button">Continue without voice</button>
+    </div>
+  </div>
+
   <!-- ===== Pause: my auto, settings, save ===== -->
   <div id="ow-pause" class="overlay" hidden>
     <div class="card ow-pause-card">
@@ -185,6 +199,7 @@
         <div class="ow-row"><button class="primary" id="sv-copy">Copy my save code</button></div>
         <label class="ow-field"><span>Restore from a save code</span><textarea id="sv-code" rows="2" spellcheck="false" placeholder="Paste a code that starts with HA1."></textarea></label>
         <div class="ow-row"><button class="ghost" id="sv-load">Restore</button><span class="ow-val" id="sv-msg"></span></div>
+        <div class="ow-danger"><span>Start over: ₹200, a fresh auto, back at your home stand (keeps your name and how your auto looks)</span><button class="ghost" id="sv-reset">Start over</button></div>
         <div class="ow-danger"><span>Delete my Open World data from this browser</span><button class="ghost" id="sv-wipe">Delete</button></div>
       </section>
 
@@ -208,7 +223,7 @@
         <p class="ow-note ow-rules"><b>Road rules.</b> Keep left, stop at red signals, respect one-ways. The limit is 50 km/h on main roads and 30 km/h on lanes (the sign by your speed). AI cameras (orange on the city map) fine you on the spot. Police jeeps see everything else: pull over for the challan, or run and pay ₹300 more if they catch you.</p>
       </section>
 
-      <div class="pause-actions"><button class="primary" id="ps-resume">Back on the road</button><button class="ghost" id="ps-unstick" title="Puts your auto back on the nearest road">Unstick auto</button><a class="ghost ow-link" href="./">Main menu</a></div>
+      <div class="pause-actions"><button class="primary" id="ps-resume">Back on the road</button><button class="ghost" id="ps-unstick" title="Puts your auto back on the nearest road">Unstick auto</button><button class="ghost" id="ps-rebuild" title="A free rebuild: no damage, at least half a tank">Rebuild my auto</button><a class="ghost ow-link" href="./">Main menu</a></div>
     </div>
   </div>
 

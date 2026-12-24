@@ -34,11 +34,12 @@ import { Law, OWRules } from './law.js';
 import { Police } from '../police.js';
 import { Ask } from '../ask.js';
 import { CityNet } from './citynet.js';
-import { micHelp } from '../multiplayer.js';
+import { ROUTE_COL } from './fullmap.js';
+import { micHelp, micPermission } from '../multiplayer.js';
 import { liveCount } from '../livecount.js';
 import { pick, DRIVER_HIT, driverQuestion, DRIVER_REPLY, SETTLE } from '../dialogues.js';
 import { notice } from '../notice.js';
-import { Save, COLORS, LIGHTS, HORNS, QUOTES, clean } from './save.js';
+import { Save, COLORS, LIGHTS, HORNS, QUOTES, clean, defaults } from './save.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -61,7 +62,14 @@ if (TOUCH && params.get('gfx') === null) gfxLevel = Math.max(gfxLevel, 1);
 try { const gl = renderer.getContext(); if (gfxLevel < 2 && !gl.getExtension('EXT_color_buffer_half_float') && !gl.getExtension('EXT_color_buffer_float')) gfxLevel = 2; } catch { /* keep */ }
 // the GPU context was thrown away (low GPU memory, phone or desktop): the screen would stay blue. Save and
 // reload once the tab is visible again.
-guardContext(canvas, { level: () => gfxLevel, beforeReload: () => saveNow(), track: (m) => stats.track('err', { m: `gfx ${m} · ow`.slice(0, 80) }) });
+// after a reload for lost graphics, drive straight on from the same spot (no menu, no questions)
+const RESUME = 'heyauto-ow-resume';
+let resumeAt = null;
+try { const r = JSON.parse(sessionStorage.getItem(RESUME) || 'null'); sessionStorage.removeItem(RESUME); if (r && Date.now() - r.t < 180000) resumeAt = r; } catch { /* private mode */ }
+guardContext(canvas, { level: () => gfxLevel, beforeReload: () => {
+  saveNow();
+  if (running) try { sessionStorage.setItem(RESUME, JSON.stringify({ x: player.pos.x, z: player.pos.z, h: player.heading, cam: camMode, t: Date.now() })); } catch { /* private mode */ }
+}, track: (m) => stats.track('err', { m: `gfx ${m} · ow`.slice(0, 80) }) });
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, viewSize()[0] / viewSize()[1], 0.1, 3000);
@@ -256,7 +264,8 @@ const cityNet = new CityNet(scene, {
   onJoin: (who) => { if (running) note('info', `${who.name} is driving in Kochi`, 'Their name is over their auto and on the map'); },
   onLeave: (who) => { if (running) note('info', `${who.name} left the city`, ''); },
 });
-const live = liveCount({ playing: () => running, count: () => cityNet.count, label: 'driving in Kochi' });
+const live = liveCount({ playing: () => running, count: () => cityNet.count, label: 'driving in Kochi', title: 'Find them on the map',
+  onClick: () => { if (!running || paused) return; toggleMap(true); fmap.focus = 'drivers'; const o = cityNet.others[0]; if (o) fmap.centerOn((o.x + player.pos.x) / 2, (o.z + player.pos.z) / 2); drawLegend(); fmap.dirty = true; } });
 // voice: hold V (or TALK on a phone) to talk to the drivers around you, as on a Standard stand
 cityNet.on('talk', (on) => {
   if (!on) return;
@@ -264,7 +273,8 @@ cityNet.on('talk', (on) => {
   note('info', 'On air', n ? `${n} driver${n > 1 ? 's' : ''} near you can hear you` : 'Nobody close enough to hear · drive up to another auto');
 });
 cityNet.on('mic', (st, who) => {
-  if (st === 'denied') { $('mic-help-t').textContent = micHelp(who); $('mic-help').hidden = false; }
+  if (st === 'denied') { setMic('blocked'); $('mic-help-t').textContent = micHelp(who); $('mic-help').hidden = false; }
+  if (st === 'ready') setMic('on');
   if (st === 'silent') note('warn', 'Your mic is silent', 'Check it isn’t muted, or pick the right microphone in your browser');
   if (st === 'blocked') note('info', `${who?.name ?? 'A driver'} is talking`, TOUCH ? 'Tap the screen to hear them' : 'Click or press any key to hear them');
 });
@@ -298,7 +308,7 @@ chatIn.addEventListener('blur', () => setTimeout(() => { if (document.activeElem
 document.querySelector('[data-ow-chat]').addEventListener('pointerdown', (e) => { e.preventDefault(); openChat(chatBox.hidden); });
 $('mic-try').addEventListener('click', async () => {
   const r = await cityNet.askMic();
-  if (r.ok) { $('mic-help').hidden = true; note('info', 'Microphone on', TOUCH ? 'Hold TALK to speak' : 'Hold V to speak'); }
+  if (r.ok) { setMic('on'); $('mic-help').hidden = true; note('info', 'Microphone on', TOUCH ? 'Hold TALK to speak' : 'Hold V to speak'); }
   else $('mic-help-t').textContent = micHelp(r.reason);
 });
 {
@@ -342,10 +352,11 @@ $('ow-map-big').addEventListener('click', () => toggleMap(true));
 
 // ---------- the city map (M) and your own route ----------
 let mapOpen = false, waypoint = null, wpT = 0;
-const wpBeam = rides.beam('#ffffff');   // the end of your route, in the world
+const wpBeam = rides.beam(ROUTE_COL.mine);   // the end of your route, in the world
 const fmap = new FullMap($('fm-canvas'), { law,
   city, graph, player, rides, help,
   others: () => cityNet.others,
+  renewals: () => renewals,
   home: () => homeStand(),
   tired: () => D.energy < TUNE.lowEnergy,
   route: () => waypoint?.route,
@@ -356,8 +367,8 @@ function toggleMap(on) {
   if (on === mapOpen || !running) return;
   mapOpen = on;
   $('ow-fullmap').hidden = !on;
-  if (on) { releaseTouch(actions); horn(false); for (const k in input) input[k] = false; fmap.show(); showInfo(null); drawLegend(); stats.track('ow', { k: 'map' }); }
-  else fmap.hide();
+  if (on) { releaseTouch(actions); horn(false); for (const k in input) input[k] = false; fmap.show(); showInfo(null); drawLegend(); drawDrivers(); stats.track('ow', { k: 'map' }); }
+  else { fmap.hide(); if (fmap.focus === 'drivers') fmap.focus = null; }   // the drivers view is only for that visit
   stats.setPlaying(!on);
 }
 $('fm-x').addEventListener('click', () => toggleMap(false));
@@ -365,7 +376,7 @@ $('fm-me').addEventListener('click', () => fmap.centerOn(player.pos.x, player.po
 function drawLegend() {
   const el = $('fm-legend'); el.textContent = '';
   for (const l of LAYERS) {
-    const n = l.id === 'law' ? law.cameras.length : city.places.filter((p) => p.kind === l.id).length;
+    const n = l.id === 'law' ? law.cameras.length : l.id === 'renew' ? renewals.length : city.places.filter((p) => p.kind === l.id).length;
     const b = document.createElement('button'); b.type = 'button';
     b.innerHTML = `<i style="background:${l.color}"></i><span></span><small>${n}</small>`;
     b.querySelector('span').textContent = l.name;
@@ -387,11 +398,44 @@ document.querySelectorAll('[data-near]').forEach((b) => b.addEventListener('clic
   setWaypoint(n.place, n.route);
   fmap.sel = n.place; fmap.centerOn((player.pos.x + n.place.x) / 2, (player.pos.z + n.place.z) / 2); showInfo(n.place);
 }));
+// the drivers in the city, nearest first: a click finds them on the map
+function drawDrivers() {
+  const el = $('fm-drivers'), list = cityNet.others.map((o) => ({ ...o, d: Math.hypot(o.x - player.pos.x, o.z - player.pos.z) })).sort((a, b) => a.d - b.d);
+  el.textContent = '';
+  const h = document.createElement('small');
+  h.textContent = list.length ? `Drivers in Kochi · ${list.length}` : 'Drivers in Kochi';
+  el.appendChild(h);
+  if (!list.length) { const p = document.createElement('p'); p.textContent = cityNet.online ? 'No one else is driving right now. When friends open Open World, they show up here.' : 'Connecting to the city…'; el.appendChild(p); return; }
+  for (const o of list.slice(0, 8)) {
+    const b = document.createElement('button'); b.type = 'button';
+    b.innerHTML = '<i></i><span></span><small></small>';
+    b.querySelector('i').style.background = o.color;
+    b.querySelector('span').textContent = o.name;
+    b.querySelector('small').textContent = fmtDist(o.d);
+    b.addEventListener('click', () => { const p = { kind: 'driver', id: o.id, name: o.name, color: o.color, x: o.x, z: o.z }; fmap.sel = p; fmap.centerOn(o.x, o.z); showInfo(p); });
+    el.appendChild(b);
+  }
+}
+setInterval(() => { if (mapOpen) drawDrivers(); }, 2000);
 const fmtDist = (m) => (m >= 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 function showInfo(p) {
   const el = $('fm-info');
   el.hidden = !p;
   if (!p) return;
+  if (p.kind === 'driver') {
+    const o = cityNet.others.find((x) => x.id === p.id);
+    const r = o && graph.route(player.pos.x, player.pos.z, o.x, o.z);
+    $('fi-kind').textContent = 'Driver in Kochi';
+    $('fi-name').textContent = p.name;
+    $('fi-meta').textContent = !o ? 'Not in the city any more' : [r ? `${fmtDist(r.len)} by road` : `${fmtDist(Math.hypot(o.x - player.pos.x, o.z - player.pos.z))} away`, 'the route follows them as they drive', 'hold V to talk once you’re close'].join(' · ');
+    const same = waypoint?.place.kind === 'driver' && waypoint.place.id === p.id;
+    const btn = $('fi-route');
+    btn.textContent = same ? 'Stop following' : `Drive to ${p.name}`;
+    btn.className = same ? 'ghost' : 'primary';
+    btn.disabled = !o && !same;
+    btn.onclick = () => { if (same) clearWaypoint(); else if (o) setWaypoint({ kind: 'driver', id: o.id, name: o.name, x: o.x, z: o.z }, r); showInfo(p); fmap.dirty = true; };
+    return;
+  }
   const home = homeStand();
   const isHome = p.kind === 'stand' && home && Math.hypot(p.x - home.x, p.z - home.z) < 2;
   $('fi-kind').textContent = isHome ? 'Your home stand' : KIND_NAME[p.kind === 'dest' ? p.cat : p.kind] ?? 'Place';
@@ -415,11 +459,84 @@ function setWaypoint(place, route) {
 }
 function clearWaypoint() { waypoint = null; wpBeam.visible = false; fmap.dirty = true; $('ow-wp').hidden = true; }
 $('ow-wp').addEventListener('click', (e) => { if (e.target.classList.contains('wp-x')) clearWaypoint(); else toggleMap(true); });
+// ---------- auto renewal: green rings around the city; drive through one and your auto is as good as new ----------
+// (free, so nobody gets stuck with a broken auto and no money; also Pause → Rebuild my auto)
+const RENEW_COL = '#19e3b1';
+const renewals = (() => {
+  // eight stands spread across the map (each next one as far as possible from those already picked)
+  const pick = [], pool = [...stands];
+  if (!pool.length) return pick;
+  pick.push(pool.reduce((b, s) => (Math.hypot(s.x, s.z) < Math.hypot(b.x, b.z) ? s : b), pool[0]));
+  while (pick.length < Math.min(8, pool.length)) {
+    let best = null, bd = -1;
+    for (const s of pool) { const d = Math.min(...pick.map((p) => Math.hypot(p.x - s.x, p.z - s.z))); if (d > bd) { bd = d; best = s; } }
+    pick.push(best);
+  }
+  return pick.map((s) => {
+    const sp = standSpawn(s), beam = rides.beam(RENEW_COL);
+    beam.scale.set(1.6, 1, 1.6); beam.position.set(sp.x, 0, sp.z); beam.visible = true;
+    return { x: sp.x, z: sp.z, name: `${s.name} · Auto renewal`, beam, cd: 0 };
+  });
+})();
+const dmgParts = () => Object.values(D.damage).reduce((a, b) => a + b, 0);
+function renewAuto(why) {
+  for (const k in D.damage) D.damage[k] = 0;
+  D.petrol = Math.max(D.petrol, 50);
+  sound.ding?.(); saveNow();
+  note('cash', why === 'menu' ? 'Auto rebuilt' : 'Auto renewed', 'Good as new · no damage, at least half a tank');
+  stats.track('ow', { k: 'renew', how: why });
+}
+let renewHintT = 20;
+function updateRenewals(dt) {
+  // broken down and can't pay the workshop: say where the free fix is (every few minutes, not more)
+  if ((renewHintT -= dt) <= 0) {
+    renewHintT = 15;
+    if (running && !paused && dmgParts() > 0.6 && D.money < care.repairCost()) {
+      renewHintT = 240;
+      const n = renewals.reduce((b, r) => (Math.hypot(r.x - player.pos.x, r.z - player.pos.z) < Math.hypot(b.x - player.pos.x, b.z - player.pos.z) ? r : b), renewals[0]);
+      const d = n ? Math.hypot(n.x - player.pos.x, n.z - player.pos.z) : 0;
+      note('info', 'Free repair nearby', `Drive through the green Auto renewal ring${n ? ` ${fmtDist(d)} away` : ''} (on the map), or Pause → Rebuild my auto`);
+    }
+  }
+  for (const r of renewals) {
+    r.cd = Math.max(0, r.cd - dt);
+    r.beam.rotation.y += dt * 0.6;
+    if (r.cd || Math.hypot(r.x - player.pos.x, r.z - player.pos.z) > 7) continue;
+    r.cd = 60;
+    if (dmgParts() > 0.02 || D.petrol < 50) renewAuto('ring');
+  }
+}
+let rebuildT = 0;
+$('ps-rebuild').addEventListener('click', () => {
+  if (performance.now() < rebuildT) { note('warn', 'Rebuilt a moment ago', 'Try again in a minute, or drive through a green renewal ring'); return; }
+  rebuildT = performance.now() + 60000;
+  setPaused(false); renewAuto('menu');
+});
+$('sv-reset').addEventListener('click', (e) => {
+  if (e.target.dataset.sure !== '1') { e.target.dataset.sure = '1'; e.target.textContent = 'Tap again to start over'; setTimeout(() => { e.target.dataset.sure = ''; e.target.textContent = 'Start over'; }, 3000); return; }
+  const keep = { name: D.name, stand: D.stand, auto: D.auto, settings: D.settings, seen: D.seen };
+  Object.assign(D, defaults(), keep, { standSince: Date.now() });
+  rides.clear(); if (police.active) police.cancel(); clearWaypoint();
+  const sp = standSpawn(homeStand());
+  player.pos.set(sp.x, 0, sp.z); player.heading = sp.h; player.speed = 0; camHeading = sp.h;
+  saveNow(); setPaused(false);
+  note('info', 'Fresh start', `₹200 and a fresh auto at ${homeStand().name}`);
+  stats.track('ow', { k: 'reset' });
+});
+
 function updateWaypoint(dt) {
   const el = $('ow-wp');
   if (!waypoint) { el.hidden = true; return; }
-  const p = waypoint.place, d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z);
-  if (d < 18) { alert(`You're at ${p.name || KIND_NAME[p.kind]}`, 'cash'); clearWaypoint(); return; }
+  const p = waypoint.place;
+  if (p.kind === 'driver') {
+    // following a driver: the end of the route moves with them
+    const o = cityNet.others.find((x) => x.id === p.id);
+    if (!o) { alert(`${p.name} left the city`, 'warn'); clearWaypoint(); return; }
+    if (Math.hypot(o.x - p.x, o.z - p.z) > 25) wpT = Math.min(wpT, 0.4);
+    p.x = o.x; p.z = o.z; wpBeam.position.set(o.x, 0, o.z);
+  }
+  const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z);
+  if (d < (p.kind === 'driver' ? 30 : 18)) { alert(p.kind === 'driver' ? `You're next to ${p.name} · hold ${TOUCH ? 'TALK' : 'V'} to talk` : `You're at ${p.name || KIND_NAME[p.kind]}`, 'cash'); clearWaypoint(); return; }
   if ((wpT -= dt) <= 0) { wpT = 2; waypoint.route = graph.route(player.pos.x, player.pos.z, p.x, p.z) ?? waypoint.route; }
   el.hidden = false;
   $('wp-text').textContent = `${fmtDist(waypoint.route?.len ?? d)} · ${p.name || KIND_NAME[p.kind]}`;
@@ -705,11 +822,11 @@ function drawMap(dt) {
   const W = mm.width, big = hudEl.classList.contains('bigmap'), R = big ? 700 : 240, S = W / 2 / R;
   const px = player.pos.x, pz = player.pos.z, rot = -player.heading + Math.PI;
   mx.setTransform(1, 0, 0, 1, 0, 0);
-  mx.fillStyle = '#26302a'; mx.fillRect(0, 0, W, W);
+  mx.fillStyle = '#2f3a45'; mx.fillRect(0, 0, W, W);   // the same city-map colours as the full map (M)
   mx.save();
   mx.translate(W / 2, W / 2); mx.rotate(-rot); mx.scale(S, S); mx.translate(-px, -pz);
   // water
-  mx.fillStyle = '#2e5967';
+  mx.fillStyle = '#1d4466';
   for (const w of city.water) { mx.beginPath(); w.ring.forEach((p, i) => (i ? mx.lineTo(p[0], p[1]) : mx.moveTo(p[0], p[1]))); mx.closePath(); mx.fill(); }
   // roads, the small ones first
   const segs = [];
@@ -717,20 +834,21 @@ function drawMap(dt) {
   segs.sort((a, b) => a.e.rank - b.e.rank);
   mx.lineCap = 'round';
   for (const s of segs) {
-    mx.strokeStyle = s.e.rank >= 4 ? '#e8d9a8' : s.e.rank >= 2 ? '#bdb6a2' : '#8a8676';
+    mx.strokeStyle = s.e.rank >= 4 ? '#eceef0' : s.e.rank >= 2 ? '#aab3bc' : '#7d8894';
     mx.lineWidth = Math.max(s.e.half * 2, (big ? 3 : 2.2) / S);
     mx.beginPath(); mx.moveTo(s.ax, s.az); mx.lineTo(s.bx, s.bz); mx.stroke();
   }
-  // the GPS line
-  if (waypoint?.route) {
-    mx.strokeStyle = '#ffffff'; mx.lineWidth = 4 / S; mx.setLineDash([9 / S, 6 / S]); mx.globalAlpha = 0.85;
-    mx.beginPath(); waypoint.route.pts.forEach((p, i) => (i ? mx.lineTo(p[0], p[1]) : mx.moveTo(p[0], p[1]))); mx.stroke(); mx.setLineDash([]); mx.globalAlpha = 1;
-  }
+  // the GPS lines, each on a dark casing so it reads over the pale main roads: your own route (purple) under
+  // the ride's (blue to the pickup, green to the drop)
+  const gpsLine = (pts, col, w) => {
+    mx.lineJoin = 'round';
+    mx.beginPath(); pts.forEach((p, i) => (i ? mx.lineTo(p[0], p[1]) : mx.moveTo(p[0], p[1])));
+    mx.strokeStyle = 'rgba(10,12,16,0.85)'; mx.lineWidth = (w + 3) / S; mx.stroke();
+    mx.strokeStyle = col; mx.lineWidth = w / S; mx.stroke();
+  };
+  if (waypoint?.route) gpsLine(waypoint.route.pts, ROUTE_COL.mine, 5);
   const gps = rides.ride?.gps;
-  if (gps && rides.state !== 'offer') {
-    mx.strokeStyle = rides.riding ? '#2fd36c' : '#ffd23f'; mx.lineWidth = 4 / S; mx.globalAlpha = 0.9;
-    mx.beginPath(); gps.pts.forEach((p, i) => (i ? mx.lineTo(p[0], p[1]) : mx.moveTo(p[0], p[1]))); mx.stroke(); mx.globalAlpha = 1;
-  }
+  if (gps && rides.state !== 'offer') gpsLine(gps.pts, rides.riding ? ROUTE_COL.drop : ROUTE_COL.pickup, 5);
   mx.restore();
   // places as dots, the passenger and the drop as rings, clamped to the edge when far
   const toMap = (x, z) => { const dx = x - px, dz = z - pz, c = Math.cos(-rot), s = Math.sin(-rot); return [W / 2 + (dx * c - dz * s) * S, W / 2 + (dx * s + dz * c) * S]; };
@@ -743,6 +861,13 @@ function drawMap(dt) {
     mx.fillStyle = col; mx.beginPath(); mx.arc(x, y, hot ? 7 : big ? 4 : 3.5, 0, 7); mx.fill();
     if (hot) { mx.strokeStyle = '#fff'; mx.lineWidth = 2; mx.stroke(); }
   }
+  for (const r of renewals) {
+    if (Math.abs(r.x - px) > R * 1.4 || Math.abs(r.z - pz) > R * 1.4) continue;
+    const [x, y] = toMap(r.x, r.z);
+    mx.save(); mx.translate(x, y); mx.rotate(Math.PI / 4);
+    mx.fillStyle = '#111'; mx.fillRect(-6.5, -6.5, 13, 13); mx.fillStyle = RENEW_COL; mx.fillRect(-5, -5, 10, 10);
+    mx.restore();
+  }
   const pin = (x, z, col) => {
     let [u, v] = toMap(x, z);
     const dx = u - W / 2, dy = v - W / 2, d = Math.hypot(dx, dy), lim = W / 2 - 12;
@@ -750,20 +875,34 @@ function drawMap(dt) {
     mx.fillStyle = col; mx.strokeStyle = '#111'; mx.lineWidth = 3;
     mx.beginPath(); mx.arc(u, v, 9, 0, 7); mx.fill(); mx.stroke();
   };
-  if (rides.ride && (rides.state === 'pickup' || rides.state === 'offer')) pin(rides.ride.spot.x, rides.ride.spot.z, '#ffd23f');
-  if (rides.riding) pin(rides.ride.dest.x, rides.ride.dest.z, '#2fd36c');
+  if (rides.ride && (rides.state === 'pickup' || rides.state === 'offer')) pin(rides.ride.spot.x, rides.ride.spot.z, ROUTE_COL.pickup);
+  if (rides.riding) pin(rides.ride.dest.x, rides.ride.dest.z, ROUTE_COL.drop);
   if (help.mesh) pin(help.mesh.position.x, help.mesh.position.z, '#ffffff');
-  if (waypoint) pin(waypoint.place.x, waypoint.place.z, '#ffffff');
+  if (waypoint) pin(waypoint.place.x, waypoint.place.z, ROUTE_COL.mine);
   // the other players: an arrow in their colour, their name under it (only the ones on this map)
   mx.font = '800 11px "Baloo Chettan 2", sans-serif'; mx.textAlign = 'center'; mx.textBaseline = 'top';
+  // (bigger than the places, so friends stand out; the ones off this map sit on its rim with how far they are)
   for (const o of cityNet.others) {
-    const [u, v] = toMap(o.x, o.z);
-    if (Math.hypot(u - W / 2, v - W / 2) > W / 2 - 8) continue;
+    let [u, v] = toMap(o.x, o.z);
+    const dx = u - W / 2, dy = v - W / 2, dd = Math.hypot(dx, dy), lim = W / 2 - 14;
+    if (dd > lim) {
+      u = W / 2 + (dx / dd) * lim; v = W / 2 + (dy / dd) * lim;
+      mx.save(); mx.translate(u, v); mx.rotate(Math.atan2(dy, dx));
+      mx.fillStyle = o.color; mx.strokeStyle = '#111'; mx.lineWidth = 2;
+      mx.beginPath(); mx.moveTo(10, 0); mx.lineTo(-4, -7); mx.lineTo(-4, 7); mx.closePath(); mx.fill(); mx.stroke();
+      mx.restore();
+      const m = Math.hypot(o.x - px, o.z - pz), txt = m >= 950 ? `${(m / 1000).toFixed(1)}km` : `${Math.round(m / 10) * 10}m`;
+      const ty = v > W / 2 ? v - 20 : v + 9;
+      mx.lineWidth = 3; mx.strokeStyle = 'rgba(0,0,0,.85)'; mx.strokeText(`${o.name} ${txt}`, Math.min(W - 30, Math.max(30, u)), ty); mx.fillStyle = o.color; mx.fillText(`${o.name} ${txt}`, Math.min(W - 30, Math.max(30, u)), ty);
+      continue;
+    }
+    mx.fillStyle = '#111'; mx.beginPath(); mx.arc(u, v, 10, 0, 7); mx.fill();
+    mx.fillStyle = o.color; mx.beginPath(); mx.arc(u, v, 8.5, 0, 7); mx.fill();
     mx.save(); mx.translate(u, v); mx.rotate(player.heading - o.h);   // the same heading as yours points up
-    mx.fillStyle = o.color; mx.strokeStyle = '#111'; mx.lineWidth = 2;
-    mx.beginPath(); mx.moveTo(0, -8); mx.lineTo(6, 6); mx.lineTo(0, 3); mx.lineTo(-6, 6); mx.closePath(); mx.fill(); mx.stroke();
+    mx.fillStyle = '#fff'; mx.strokeStyle = '#111'; mx.lineWidth = 1.2;
+    mx.beginPath(); mx.moveTo(0, -6); mx.lineTo(4.5, 4.5); mx.lineTo(0, 2); mx.lineTo(-4.5, 4.5); mx.closePath(); mx.fill(); mx.stroke();
     mx.restore();
-    mx.lineWidth = 3; mx.strokeStyle = 'rgba(0,0,0,.8)'; mx.strokeText(o.name, u, v + 9); mx.fillStyle = o.color; mx.fillText(o.name, u, v + 9);
+    mx.lineWidth = 3; mx.strokeStyle = 'rgba(0,0,0,.85)'; mx.strokeText(o.name, u, v + 12); mx.fillStyle = o.color; mx.fillText(o.name, u, v + 12);
   }
   // you
   mx.fillStyle = '#fff'; mx.strokeStyle = '#111'; mx.lineWidth = 2.5;
@@ -850,9 +989,55 @@ function welcomeScreen() {
 let orbitAt = null, orbit = 0;
 function lookAt(st) { orbitAt = st; city.warm(new THREE.Vector3(st.x, 0, st.z), 220); }
 
-async function enter() {
+// ---------- the microphone: asked for before you drive in (Kochi is shared, drivers talk) ----------
+let micState = 'off';   // on (allowed) | off (not asked yet, or skipped) | blocked
+function setMic(st) {
+  micState = st;
+  const chip = $('ow-micchip');
+  chip.hidden = cityNet.off || !running;   // no voice when playing offline (?solo)
+  const air = cityNet.talking;
+  chip.dataset.st = air ? 'air' : st;
+  // phones keep it short (the TALK button is right there); desktop says which key
+  $('ow-mictext').textContent = air ? 'On air' : TOUCH ? { on: 'Mic on', blocked: 'Mic blocked', off: 'Mic off' }[st] : st === 'on' ? 'Mic on · hold V' : st === 'blocked' ? 'Mic blocked · fix' : 'Mic off · turn on';
+  chip.title = st === 'on' ? 'Your microphone is ready. Drivers within about 60 m hear you while you hold the key.' : 'Turn on your microphone to talk to drivers near you';
+}
+async function askMicNow() {
+  const r = await cityNet.askMic();
+  setMic(r.ok ? 'on' : 'blocked');
+  return r;
+}
+function micGate() {
+  return new Promise(async (done) => {
+    const p = await micPermission();
+    if (p === 'granted' || cityNet.off) { setMic(p === 'granted' ? 'on' : 'off'); done(); return; }
+    ovl('ow-mic', true);
+    const help = $('om-help');
+    help.hidden = true;
+    if (p === 'denied') { help.textContent = micHelp('denied'); help.hidden = false; $('om-allow').textContent = 'Try again'; }
+    const finish = () => { ovl('ow-mic', false); done(); };
+    $('om-allow').onclick = async () => {
+      const r = await askMicNow();
+      if (r.ok) { stats.track('ow', { k: 'mic', v: 'on' }); finish(); return; }
+      help.textContent = micHelp(r.reason); help.hidden = false; $('om-allow').textContent = 'Try again';
+      stats.track('ow', { k: 'mic', v: r.reason });
+    };
+    $('om-skip').onclick = () => { setMic(p === 'denied' ? 'blocked' : 'off'); stats.track('ow', { k: 'mic', v: 'skip' }); finish(); };
+  });
+}
+$('ow-micchip').addEventListener('click', async () => {
+  if (micState === 'on') { note('info', 'Your mic is on', TOUCH ? 'Hold TALK to speak to drivers near you (about 60 m)' : 'Hold V to speak to drivers near you (about 60 m)'); return; }
+  const r = await askMicNow();
+  if (r.ok) note('info', 'Microphone on', TOUCH ? 'Hold TALK to speak' : 'Hold V to speak');
+  else { $('mic-help-t').textContent = micHelp(r.reason); $('mic-help').hidden = false; }
+});
+cityNet.on('talk', () => setMic(micState));
+setInterval(() => { if (running) setMic(micState); }, 1500);
+
+async function enter(at = null) {
+  if (!at) await micGate(); else { const p = await micPermission(); setMic(p === 'granted' ? 'on' : p === 'denied' ? 'blocked' : 'off'); }
   goFullscreen();
-  const sp = standSpawn(homeStand());
+  const sp = at ?? standSpawn(homeStand());
+  if (at) camMode = at.cam ?? camMode;
   await city.ready(new THREE.Vector3(sp.x, 0, sp.z), 220);
   player.pos.set(sp.x, 0, sp.z); player.heading = sp.h; player.speed = 0;
   camHeading = player.heading; camPos.set(sp.x - Math.sin(sp.h) * 6, 3, sp.z - Math.cos(sp.h) * 6);
@@ -861,6 +1046,8 @@ async function enter() {
   running = true;
   cityNet.start(D.name, D.auto.color);
   sound.start();
+  // back after a graphics reload: no click has happened yet, so the sound waits for the first key or tap
+  if (at) { const wake = () => { sound.start(); removeEventListener('keydown', wake); removeEventListener('pointerdown', wake); }; addEventListener('keydown', wake); addEventListener('pointerdown', wake); }
   sound.setRain(raining);
   sound.radio.tune(0);
   sound.radio.onStatus = (st, info) => { if (st === 'Live') radioNote(`${info.freq} · ${info.name}`, `Live · ${info.genre}`, 'live'); if (st === 'Offline') radioNote(`${info.name} is off air`, 'Tuning to the next station…', 'off'); };
@@ -868,6 +1055,7 @@ async function enter() {
   stats.started({ quality: settings.quality, lang: settings.lang, scale: 1 });
   live.refresh();
   stats.track('ow', { k: 'enter' }, true);
+  if (at) { alert('Back on the road · the graphics restarted', 'info'); stats.track('ow', { k: 'resumed' }); return; }
   alert(`${homeStand().name} · wait here for a passenger, or drive and take a request`);
   // the first drive: the few keys that matter (once)
   if (!D.seen.keys) {
@@ -1050,6 +1238,7 @@ function step(dt) {
   if (rides.ride && rides.state !== 'offer' && (gpsT -= dt) <= 0) { gpsT = 1.5; rides.reroute(); }
   if ((soundT -= dt) <= 0) { soundT = 5; city.refreshSounds(player.pos); }
   updateWaypoint(dt);
+  updateRenewals(dt);
   if (unstickT && performance.now() - unstickT > 900) { unstickT = 0; if (Math.abs(player.speed) < 3) unstick(); else alert('Slow down first, then hold R', 'warn'); }
   sound.update(dt, player, city, raining, { wet: wetness, night: nightAmt });
   sound.radio?.updateMix(dt, camMode === 2, Math.abs(player.speed));
@@ -1286,7 +1475,7 @@ function makeClouds() {
   return g;
 }
 
-if (save.fresh) setupScreen(); else welcomeScreen();
+if (resumeAt && !save.fresh) enter(resumeAt); else if (save.fresh) setupScreen(); else welcomeScreen();
 
 // handy for testing from the console
 window.__ow = { cityNet, law, rules, police, fmap, toggleMap, setWaypoint, unstick, get waypoint() { return waypoint; }, city, graph, player, traffic, rides, care, help, save, sound, camera, scene, post, setPaused, enter, get hour() { return gameHour; } };

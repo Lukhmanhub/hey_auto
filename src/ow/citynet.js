@@ -42,7 +42,7 @@ export class CityNet {
   // the others, for the maps: { x, z, h, color, name }
   get others() {
     const out = [];
-    for (const r of this.remotes.values()) if (r.seen && performance.now() - r.last < 10000) out.push({ x: r.pos.x, z: r.pos.z, h: r.heading, color: r.m.color, name: r.m.name });
+    for (const r of this.remotes.values()) if (r.seen && performance.now() - r.last < 10000) out.push({ id: r.id, x: r.pos.x, z: r.pos.z, h: r.heading, v: r.vel ?? 0, color: r.m.color, name: r.m.name });
     return out;
   }
 

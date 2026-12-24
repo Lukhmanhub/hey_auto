@@ -254,10 +254,10 @@ export class Hud {
   drawGauge(player, rules, raining, dt) {
     const { x, w } = this.gauge, C = w / 2, R = w / 2 - 4;
     const kmh = player.kmh;
-    const over = kmh > SPEED_LIMIT + 3 && player.zone === 'road';
+    const over = false;   // no speed limit any more: nothing to warn about
     this.needle += (kmh - this.needle) * Math.min(1, dt * 8);
     this.overGlow += ((over ? 1 : 0) - this.overGlow) * Math.min(1, dt * 6);
-    const MAX = 60, A0 = Math.PI * 0.75, SWEEP = Math.PI * 1.5;
+    const MAX = 80, A0 = Math.PI * 0.75, SWEEP = Math.PI * 1.5;
     const ang = (v) => A0 + (Math.min(MAX + 2, v) / MAX) * SWEEP;
     x.clearRect(0, 0, w, w);
     let g = x.createLinearGradient(0, 0, w, w);
@@ -266,13 +266,11 @@ export class Hud {
     g = x.createRadialGradient(C, C - 30, 10, C, C, R - 8);
     g.addColorStop(0, `rgb(${43 + 50 * this.overGlow},${43 - 10 * this.overGlow},${39 - 10 * this.overGlow})`); g.addColorStop(1, '#0d0d0b');
     x.fillStyle = g; x.beginPath(); x.arc(C, C, R - 8, 0, Math.PI * 2); x.fill();
-    x.strokeStyle = `rgba(229,57,53,${0.75 + 0.25 * this.overGlow})`; x.lineWidth = 7 + 3 * this.overGlow;
-    x.beginPath(); x.arc(C, C, R - 20, ang(SPEED_LIMIT), ang(MAX)); x.stroke();
     x.lineCap = 'round';
     for (let v = 0; v <= MAX; v += 2.5) {
       const a = ang(v), major = v % 10 === 0, mid = v % 5 === 0;
       const r1 = R - 14, r0 = major ? R - 28 : mid ? R - 23 : R - 19;
-      x.strokeStyle = v > SPEED_LIMIT ? '#ff8a80' : '#efe6cf';
+      x.strokeStyle = '#efe6cf';
       x.lineWidth = major ? 3 : mid ? 2 : 1;
       x.beginPath(); x.moveTo(C + Math.cos(a) * r0, C + Math.sin(a) * r0); x.lineTo(C + Math.cos(a) * r1, C + Math.sin(a) * r1); x.stroke();
       if (major) {

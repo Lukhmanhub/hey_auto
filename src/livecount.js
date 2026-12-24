@@ -10,6 +10,8 @@ const CSS = `
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); color: #f6f3ea; font: 700 12.5px/1.2 "Baloo Chettan 2", system-ui, sans-serif;
   letter-spacing: 0.02em; white-space: nowrap; transition: opacity 0.3s; }
 .live-count[hidden] { display: none; }
+.live-count.tap { pointer-events: auto; cursor: pointer; }
+.live-count.tap:hover { background: rgba(10, 12, 10, 0.8); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3); }
 .live-count i { width: 7px; height: 7px; border-radius: 50%; background: #ff4a3a; box-shadow: 0 0 0 0 rgba(255, 74, 58, 0.6); animation: live-pulse 1.8s infinite; }
 .live-count b { font-family: "Share Tech Mono", ui-monospace, monospace; font-size: 14px; font-weight: 400; color: #fff; }
 body.asking .live-count, body:has(#speech:not([hidden])) .live-count { opacity: 0; }   /* a talking card takes the top */
@@ -19,11 +21,12 @@ html.touch .live-count { top: 4px; font-size: 11px; padding: 3px 10px 2px 8px; }
 `;
 
 // count(): a number to show instead of asking /api/live (Open World's shared city knows exactly who's in it)
-export function liveCount({ playing = () => false, count = null, label = 'playing live' } = {}) {
+export function liveCount({ playing = () => false, count = null, label = 'playing live', onClick = null, title = '' } = {}) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const el = document.createElement('div');
   el.className = 'live-count'; el.hidden = true; el.setAttribute('role', 'status');
   el.innerHTML = `<i></i><span><b></b> ${label}</span>`;
+  if (onClick) { el.classList.add('tap'); el.title = title; el.addEventListener('click', onClick); }
   document.body.appendChild(el);
   let n = null, timer = 0;
   const show = () => {

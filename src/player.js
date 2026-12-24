@@ -3,7 +3,8 @@ import { makePlayerAuto } from './models.js';
 import { clamp, lerp } from './config.js';
 
 const WHEELBASE = 1.92;
-const TOP = { road: 16.5, footpath: 9, alley: 10, yard: 8, paddy: 7, grass: 11 };
+// top speeds, m/s: 21 on the road is about 76 km/h (players found the old 59 km/h too slow for the city)
+export const TOP = { road: 21, footpath: 10, alley: 12, yard: 9, paddy: 8, grass: 12 };
 
 export class Player {
   constructor(scene, x, z, heading, look) {
@@ -30,10 +31,10 @@ export class Player {
   update(dt, input, world, t) {
     const zone = world.zoneAt(this.pos.x, this.pos.z);
     this.zone = zone;
-    const top = TOP[zone] ?? 16.5;
+    const top = TOP[zone] ?? TOP.road;
     let a = 0;
     this.throttle = input.up ? 1 : 0;
-    if (input.up) a += this.speed < -0.3 ? 10 : 6 * (1 - Math.max(0, this.speed) / top);
+    if (input.up) a += this.speed < -0.3 ? 10 : 7.6 * (1 - Math.max(0, this.speed) / top);
     const grip = this.grip ?? 1;   // wet roads: weaker brakes, wider turns
     if (input.down) a += this.speed > 0.3 ? -11 * grip : -3.4 * (1 + this.speed / 4.5);
     a -= this.speed * 0.04 + Math.sign(this.speed) * 0.2;

@@ -17,12 +17,20 @@ const clean = (s, n) => String(s ?? '').replace(/[<>\u0000-\u001f]/g, '').trim()
 // (drivers already in an old room move over the next time they connect).
 const CITY_GEN = 3;
 
+export { Analytics } from './analytics.js';
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     // Open World: one shared Kochi for everyone (room 1; 2, 3… only if one fills up)
     const c = /^\/city\/([1-9])(\/peek)?$/.exec(url.pathname);
     if (c) return env.CITY.get(env.CITY.idFromName(`kochi-${CITY_GEN}-${c[1]}`)).fetch(request);
+    // analytics store (the game's /api functions call this with a secret token)
+    if (url.pathname === '/analytics') {
+      const t = request.headers.get('authorization') || '';
+      if (request.method !== 'POST' || !env.ANALYTICS_TOKEN || t !== `Bearer ${env.ANALYTICS_TOKEN}`) return new Response('no', { status: 401 });
+      return env.ANALYTICS.get(env.ANALYTICS.idFromName('heyauto')).fetch(request);
+    }
     const m = /^\/stand\/([A-Z0-9]{5})(\/peek)?$/.exec(url.pathname);
     if (!m) return new Response('Hey Auto stand server', { headers: CORS });
     const stub = env.STAND.get(env.STAND.idFromName(m[1]));

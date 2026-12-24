@@ -10,6 +10,7 @@ const clean = (v) => String(v ?? '').replace(/[\s\u200b-\u200d\ufeff]+/g, '').re
 const creds = () => ({ url: clean(env('KV_REST_API_URL') || env('UPSTASH_REDIS_REST_URL')), token: clean(env('KV_REST_API_TOKEN') || env('UPSTASH_REDIS_REST_TOKEN')) });
 // what's wrong with the connection settings, without giving the secret away
 export function credsCheck() {
+  if (cfToken()) return { store: 'cloudflare', token: `${cfToken().length} characters` };
   const { url, token } = creds();
   let host = '';
   try { host = new URL(url).host; } catch { /* not a URL */ }
@@ -18,14 +19,19 @@ export function credsCheck() {
     token: token ? `${token.length} characters${/[^\x21-\x7e]/.test(token) ? ', has spaces/line breaks/odd characters inside' : ''}` : 'missing',
   };
 }
-export const isConfigured = () => { const c = creds(); return !!(c.url && c.token); };
+// The Cloudflare store (stand-server/src/analytics.js) takes over when its token is set (ANALYTICS_TOKEN on
+// Cloudflare Pages); Upstash is only the fallback now.
+const STORE = 'https://hey-auto-stand.stand-server.workers.dev/analytics';
+const cfToken = () => clean(env('ANALYTICS_TOKEN'));
+export const isConfigured = () => { const c = creds(); return !!cfToken() || !!(c.url && c.token); };
 
 // Run several commands in one round trip; returns each command's result.
 export async function pipeline(cmds) {
   if (!cmds.length) return [];
-  const { url, token } = creds();
+  const cf = cfToken();
+  const { url, token } = cf ? { url: clean(env('ANALYTICS_URL')) || STORE, token: cf } : creds();
   if (!url || !token) return cmds.map((c) => mem(c));
-  const r = await fetch(`${url}/pipeline`, {
+  const r = await fetch(cf ? url : `${url}/pipeline`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(cmds),
@@ -35,7 +41,7 @@ export async function pipeline(cmds) {
   // Upstash answers 200 even when a command fails (a read-only token, a wrong type…): say so instead of
   // pretending the write landed
   const bad = out.find((x) => x?.error);
-  if (bad) throw new Error(`redis: ${String(bad.error).slice(0, 120)}`);
+  if (bad) throw new Error(`store: ${String(bad.error).slice(0, 120)}`);
   return out.map((x) => x.result);
 }
 

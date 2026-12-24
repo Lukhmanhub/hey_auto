@@ -1,5 +1,6 @@
 // Your auto and you: energy, petrol and damage (A2–A7), and what the chaya kada, the pump and the workshop do.
 // All figures are starting values to tune in playtests.
+import { TOP } from '../player.js';
 import { clamp } from '../config.js';
 
 export const TUNE = {
@@ -75,7 +76,7 @@ export class Care {
   // grip feeds the brakes (and a little of the steering) in Player
   grip(rain) { return (rain ? 0.75 : 1) * (1 - this.d.damage.brakes * 0.55) * (1 - this.d.damage.tyres * 0.15); }
   topSpeed() {
-    let top = 16.5 * (1 - this.d.damage.engine * 0.4);
+    let top = TOP.road * (1 - this.d.damage.engine * 0.4);
     if (this.d.energy <= 0) top = Math.min(top, TUNE.crawl);
     return top;
   }
@@ -92,7 +93,7 @@ export class Care {
     if (resting) d.energy = Math.min(100, d.energy + TUNE.restRate * dt);
     this.warnOnce('rest', resting && d.energy < 60, { type: 'resting' });
     // petrol: more with the throttle open, a trickle at idle
-    const use = moving ? 0.55 + 0.45 * player.throttle + 0.25 * Math.min(1, sp / 16.5) : player.throttle ? 0.2 : 0.03;
+    const use = moving ? 0.55 + 0.45 * player.throttle + 0.25 * Math.min(1, sp / TOP.road) : player.throttle ? 0.2 : 0.03;
     if (!(d.petrol <= 0)) d.petrol = Math.max(0, d.petrol - (100 / (TUNE.tankMin * 60)) * use * dt * 0.9);
     // speed cap (energy 0, engine damage)
     const top = this.topSpeed();

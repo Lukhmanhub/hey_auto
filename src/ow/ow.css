@@ -57,7 +57,7 @@ html.touch .ow-map-key kbd { display: none; }
 /* the route you set on the city map */
 .ow-wp { display: inline-flex; align-items: center; gap: 8px; max-width: 176px; height: 32px; padding: 2px 8px 0 12px; border-radius: 99px; border: 1px solid var(--glass-line); background: var(--glass); color: var(--text); font: 700 12px var(--ui); cursor: pointer; pointer-events: auto; }
 .ow-wp #wp-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wp-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; flex: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
+.wp-dot { width: 8px; height: 8px; border-radius: 50%; background: #c45cff; flex: none; box-shadow: 0 0 0 2px rgba(196, 92, 255, 0.3); }   /* the purple of your own route */
 .wp-x { margin-left: auto; font-size: 16px; color: var(--muted); }
 .ow-wp:hover .wp-x { color: var(--text); }
 .ow-hud.bigmap .ow-right { width: 368px; }
@@ -257,3 +257,38 @@ html.touch .ow-hud .notes { top: calc(138px / 0.72); zoom: 0.72; }
 .mp-tag .say::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top-color: #fffdf3; }
 .mp-tag.saying .say { display: block; }
 html.touch .mp-tag .say { font-size: 12px; max-width: 200px; }
+
+/* the drivers in the city, on the map's side panel */
+.fm-drivers { display: flex; flex-direction: column; gap: 4px; }
+.fm-drivers > small { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.fm-drivers p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.fm-drivers button { display: flex; align-items: center; gap: 8px; height: 34px; padding: 2px 10px 0; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.06); color: var(--text); font: 800 14px var(--ui); text-align: left; cursor: pointer; }
+.fm-drivers button:hover { background: rgba(255, 255, 255, 0.12); }
+.fm-drivers button i { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px #111511; }
+.fm-drivers button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-drivers button small { font-size: 12px; color: var(--muted); }
+
+/* the microphone: the start step and the chip under the minimap */
+.ow-mic-card { text-align: center; }
+.ow-mic-card .logo { flex-direction: column; align-items: center; gap: 2px; }
+.ow-mic-card .logo .ml { font-size: 34px; }
+.ow-mic-card .logo .en { letter-spacing: 0.2em; }
+.ow-mic-icon { width: 64px; height: 64px; margin: 0 auto 6px; display: grid; place-items: center; border-radius: 50%; background: rgba(47, 211, 108, 0.16); color: #2fd36c; }
+.ow-mic-icon svg { width: 32px; height: 32px; }
+.ow-mic-icon .slash, .ow-micchip .slash { display: none; }
+.ow-mic-help { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 74, 58, 0.14); color: #ffb0a6; font-size: 14px; line-height: 1.45; text-align: left; }
+.ow-mic-skip { margin-top: 2px; border: 0; background: none; color: var(--muted); font: 700 13px var(--ui); text-decoration: underline; cursor: pointer; }
+.ow-mic-skip:hover { color: var(--text); }
+html.touch .k-desk, html:not(.touch) .k-touch { display: none; }
+.ow-micchip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 2px 12px 0 9px; border-radius: 99px; border: 1px solid var(--glass-line); background: var(--glass); color: var(--text); font: 700 12px var(--ui); cursor: pointer; pointer-events: auto; }
+.ow-micchip svg { width: 16px; height: 16px; flex: none; margin-top: -2px; }
+.ow-micchip[data-st="on"] svg { color: #2fd36c; }
+.ow-micchip[data-st="air"] { background: rgba(47, 211, 108, 0.9); color: #10140f; border-color: transparent; animation: micair 1s ease-in-out infinite alternate; }
+.ow-micchip[data-st="off"] svg { color: var(--muted); }
+.ow-micchip[data-st="blocked"] { background: rgba(120, 20, 14, 0.75); border-color: rgba(255, 74, 58, 0.6); }
+.ow-micchip[data-st="blocked"] svg, .ow-micchip[data-st="off"] svg { color: #ff6b5e; }
+.ow-micchip[data-st="blocked"] .slash, .ow-micchip[data-st="off"] .slash { display: inline; }
+@keyframes micair { to { box-shadow: 0 0 0 6px rgba(47, 211, 108, 0.25); } }
+@media (prefers-reduced-motion: reduce) { .ow-micchip[data-st="air"] { animation: none; } }
+html.touch .ow-micchip { height: 26px; font-size: 11px; }
+.ow-micchip { white-space: nowrap; }

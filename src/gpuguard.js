@@ -40,15 +40,20 @@ export function guardContext(canvas, { level, beforeReload, track }) {
     if (!lost || document.hidden) return;
     if (reloadBudget()) location.reload(); else gaveUp();
   };
-  canvas.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
+  const onLost = () => {
+    if (lost) return;
     lost = true;
     try { beforeReload?.(); } catch { /* keep going */ }
     // lost while you were looking at it: probably memory, so come back one level lower
     if (!document.hidden) saveLevel(Math.min(3, level() + 1));
     track?.(document.hidden ? 'context lost in background' : 'context lost');
-    setTimeout(reload, 1500);
-  });
+    setTimeout(reload, 800);
+  };
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); onLost(); });
+  // some browsers drop the context without the event (a GPU process crash): ask the context every second
+  let gl = null;
+  try { gl = canvas.getContext('webgl2') || canvas.getContext('webgl'); } catch { /* none */ }
+  if (gl) setInterval(() => { if (!lost && gl.isContextLost()) onLost(); }, 1000);
   canvas.addEventListener('webglcontextrestored', reload);
   document.addEventListener('visibilitychange', reload);
   window.addEventListener('pageshow', reload);

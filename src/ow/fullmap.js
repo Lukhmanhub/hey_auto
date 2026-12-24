@@ -2,6 +2,8 @@
 // auto stand, the places passengers ask for, you, your passenger and the route. Drag to move, scroll or
 // pinch to zoom, click a place to see it and set a route to it. The game waits while it's open.
 
+import { DISTRICTS } from './districts.js';
+
 // icons: the same simple line drawings as the shop panels, drawn with Path2D (24 × 24 boxes)
 const ICON = {
   pump: ['M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16', 'M3 21h12M6 8h6', 'M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3'],
@@ -14,6 +16,7 @@ const ICON = {
   cinema: ['M4 6h16v12H4z', 'M8 6v12M16 6v12M4 10h4M16 10h4M4 14h4M16 14h4'],
   park: ['M12 21v-6', 'M12 3l5 8H7z', 'M12 8l6 8H6z'],
   home: ['M4 11l8-7 8 7', 'M6 10v10h12V10', 'M10 20v-5h4v5'],
+  renew: ['M3 12a9 9 0 0 1 15.5-6.2L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-15.5 6.2L3 16', 'M3 21v-5h5'],
   cam: ['M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z', 'M15 13a3 3 0 1 1-6 0a3 3 0 1 1 6 0'],
 };
 const paths = Object.fromEntries(Object.entries(ICON).map(([k, list]) => [k, list.map((d) => new Path2D(d))]));
@@ -26,9 +29,13 @@ export const LAYERS = [
   { id: 'stand', name: 'Auto stands', color: '#f7c600', on: true },
   { id: 'dest', name: 'Hospitals, stations, temples…', color: '#e8e2d0', on: true },
   { id: 'law', name: 'AI cameras & signals', color: '#ff8a3d', on: true },
+  { id: 'renew', name: 'Auto renewal (free repair)', color: '#19e3b1', on: true },
 ];
 const DEST_ICON = { hospital: 'hospital', church: 'worship', temple: 'worship', mosque: 'worship', railway: 'station', metro: 'station', bus: 'station', cinema: 'cinema', park: 'park', stadium: 'park' };
 const DEST_COLOR = { hospital: '#ff6b5e' };
+// route colours, the same on both maps and the beams in the world: blue to the passenger, green to the drop,
+// purple for a route you set yourself (players asked for something other than yellow, which the main roads are)
+export const ROUTE_COL = { pickup: '#2ea8ff', drop: '#2fd36c', mine: '#c45cff' };
 export const KIND_NAME = { pump: 'Petrol pump', workshop: 'Workshop', chaya: 'Chaya kada', stand: 'Auto stand', hospital: 'Hospital', church: 'Church', temple: 'Temple', mosque: 'Mosque', railway: 'Railway station', metro: 'Metro station', bus: 'Bus station', cinema: 'Cinema', park: 'Park', stadium: 'Stadium' };
 
 export class FullMap {
@@ -118,6 +125,12 @@ export class FullMap {
   // the place under a point, nearest first; the small chaya kadas only once zoomed in a little
   pick(sx, sy, r = 14) {
     let best = null, bd = r;
+    // other drivers first: they're what you most often want to find
+    for (const o of this.ctx.others?.() ?? []) {
+      const [x, y] = this.toScreen(o.x, o.z), d = Math.hypot(x - sx, y - sy);
+      if (d < bd + 6) { bd = d - 6; best = { kind: 'driver', id: o.id, name: o.name, color: o.color, x: o.x, z: o.z }; }
+    }
+    if (best) return best;
     for (const p of this.visiblePlaces()) {
       if (!this.shown(p)) continue;
       const [x, y] = this.toScreen(p.x, p.z), d = Math.hypot(x - sx, y - sy);
@@ -129,6 +142,7 @@ export class FullMap {
   // join as you zoom in, and chaya kadas always show when you're tired
   shown(p) {
     if (this.sel === p) return true;
+    if (this.focus === 'drivers') return p.kind === 'stand' || p.kind === 'pump';   // finding friends: a quiet map
     if (this.focus && this.focus === (p.kind === 'dest' ? 'dest' : p.kind)) return true;   // the highlighted category: every one, at any zoom
     if (p.kind === 'chaya') return this.scale > 0.55 || this.ctx.tired?.();
     if (p.kind === 'dest') return p.cat === 'hospital' || this.scale > 0.55;
@@ -139,41 +153,43 @@ export class FullMap {
     if (!this.open) return;
     const g = this.g, { city } = this.ctx, s = this.scale, d = this.dpr;
     g.setTransform(d, 0, 0, d, 0, 0);
-    g.fillStyle = '#1f2721'; g.fillRect(0, 0, this.w, this.h);
+    // a city-map look: slate land, deep blue water with a lighter shore, white-grey roads ranked by size and
+    // the neighbourhoods in big spaced capitals; yellow is left for nothing, so the routes stand out
+    g.fillStyle = '#1a2129'; g.fillRect(0, 0, this.w, this.h);
     // world layers in metres
     g.save();
     g.translate(this.w / 2, this.h / 2); g.scale(s, s); g.translate(-this.cx, -this.cz);
     const B = city.bounds;
-    g.fillStyle = '#28322a'; g.fillRect(B.minX, B.minZ, B.maxX - B.minX, B.maxZ - B.minZ);
+    g.fillStyle = '#2f3a45'; g.fillRect(B.minX, B.minZ, B.maxX - B.minX, B.maxZ - B.minZ);
     const poly = (ring) => { g.beginPath(); ring.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); };
     for (const a of city.data.areas) {
-      const col = { park: '#2f4a2c', green: '#2f4a2c', pitch: '#355a30', stadium: '#4a3c2e', rail: '#3a3833' }[a.k];
+      const col = { park: '#3a5a3c', green: '#3a5a3c', pitch: '#44703f', stadium: '#4d4a44', rail: '#363f49' }[a.k];
       if (!col) continue;
       g.fillStyle = col; poly(a.ring); g.fill();
     }
-    g.fillStyle = '#24505e';
-    for (const w of city.water) { g.beginPath(); for (const ring of [w.ring, ...(w.holes ?? [])]) { ring.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); } g.fill('evenodd'); }
+    g.fillStyle = '#1d4466'; g.strokeStyle = '#2f6a96'; g.lineWidth = 2.5 / s; g.lineJoin = 'round';
+    for (const w of city.water) { g.beginPath(); for (const ring of [w.ring, ...(w.holes ?? [])]) { ring.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); } g.fill('evenodd'); g.stroke(); }
     g.lineCap = 'round'; g.lineJoin = 'round';
     for (const l of city.data.lines) {
-      g.strokeStyle = l.k === 'canal' ? '#24505e' : '#5c574e'; g.lineWidth = l.k === 'canal' ? Math.max(l.w, 2 / s) : 2.5 / s;
+      g.strokeStyle = l.k === 'canal' ? '#1d4466' : '#7c8591'; g.lineWidth = l.k === 'canal' ? Math.max(l.w, 2 / s) : 2.5 / s;
       g.setLineDash(l.k === 'canal' ? [] : [8 / s, 6 / s]);
       g.beginPath(); l.pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
     }
     g.setLineDash([]);
     // buildings that have streamed in, faintly, once zoomed in
     if (s > 0.6) {
-      g.fillStyle = '#323d35';
+      g.fillStyle = '#3d4a57';
       for (const t of city.tiles.values()) if (t.list) for (const b of t.list) { poly(b.ring); g.fill(); }
     }
     // roads: small ones first, wider and brighter by rank, a dark casing under the main ones
     const edges = city.data.edges;
     const byRank = [[], [], [], [], [], []];
     for (const e of edges) byRank[Math.min(5, e.rank ?? 0)].push(e);
-    const ROAD = ['#7c7a6e', '#8f8c7e', '#b0ab98', '#cfc6a4', '#e3d39a', '#f2d56b'];
+    const ROAD = ['#6d7884', '#7f8a96', '#a2abb5', '#c7cdd3', '#e3e6e9', '#f6f4ec'];
     for (let r = 0; r <= 5; r++) {
       const minPx = [1, 1.3, 1.8, 2.4, 3.2, 4][r];
       for (const pass of r >= 3 ? [0, 1] : [1]) {
-        g.strokeStyle = pass ? ROAD[r] : '#111511';
+        g.strokeStyle = pass ? ROAD[r] : '#161c23';
         g.beginPath();
         for (const e of byRank[r]) { const P = e.pts; g.moveTo(P[0][0], P[0][1]); for (let k = 1; k < P.length; k++) g.lineTo(P[k][0], P[k][1]); }
         g.lineWidth = Math.max(byRank[r][0]?.half * 2 || 4, minPx / s) + (pass ? 0 : 2 / s);
@@ -189,8 +205,8 @@ export class FullMap {
       g.stroke(); g.setLineDash([]);
     };
     const { rides } = this.ctx;
-    gpsLine(this.ctx.route(), '#ffffff', true);
-    if (rides.ride?.gps && rides.state !== 'offer') gpsLine(rides.ride.gps, rides.riding ? '#2fd36c' : '#ffd23f');
+    gpsLine(this.ctx.route(), ROUTE_COL.mine);
+    if (rides.ride?.gps && rides.state !== 'offer') gpsLine(rides.ride.gps, rides.riding ? ROUTE_COL.drop : ROUTE_COL.pickup);
     g.restore();
 
     // road names on the main roads, once there's room
@@ -214,6 +230,18 @@ export class FullMap {
       }
       g.globalAlpha = 1;
     }
+    // auto renewal rings: drive through one for a free repair
+    if (this.on.renew) {
+      const hotR = this.focus === 'renew', rr = Math.min(14, Math.max(8, 6 + s * 9)) * (hotR ? 1.2 : 1);
+      g.globalAlpha = this.focus && !hotR ? 0.22 : 1;
+      for (const q of this.ctx.renewals?.() ?? []) {
+        const [x, y] = this.toScreen(q.x, q.z);
+        if (x < -20 || y < -20 || x > this.w + 20 || y > this.h + 20) continue;
+        if (hotR) { this.halo(g, x, y, rr, '#19e3b1'); if (s > 0.3) this.tag(g, x, y - rr - 14, 'Auto renewal', '#19e3b1'); }
+        this.marker(g, x, y, rr, '#19e3b1', 'renew', false);
+      }
+      g.globalAlpha = 1;
+    }
     // places
     const home = this.ctx.home();
     const list = this.visiblePlaces().filter((p) => this.shown(p));
@@ -224,7 +252,7 @@ export class FullMap {
     const R = Math.min(15, Math.max(8, 6 + s * 9));
     const labels = [];
     for (const p of list) {
-      g.globalAlpha = this.focus && !hot(p) && p !== this.sel ? 0.22 : 1;
+      g.globalAlpha = this.focus && !hot(p) && p !== this.sel ? (this.focus === 'drivers' ? 0.35 : 0.22) : 1;
       const [x, y] = this.toScreen(p.x, p.z);
       if (x < -20 || y < -20 || x > this.w + 20 || y > this.h + 20) continue;
       const isHome = home && p.kind === 'stand' && Math.hypot(p.x - home.x, p.z - home.z) < 2;
@@ -237,6 +265,8 @@ export class FullMap {
     g.globalAlpha = 1;
     // names of the highlighted places, once zoomed in enough to read them (a few dozen at most)
     for (const [x, y, name, col] of labels.slice(0, 40)) this.tag(g, x, y, name.length > 28 ? `${name.slice(0, 27)}…` : name, col);
+    // the neighbourhood names over the place icons (thin letters: the icons still show through)
+    this.districts(g);
     // the passenger, the drop, the helper and you on top
     const pin = (x, z, col, label) => {
       const [u, v] = this.toScreen(x, z);
@@ -245,21 +275,41 @@ export class FullMap {
       g.fillStyle = '#111'; g.beginPath(); g.arc(u, v - 18, 4, 0, 7); g.fill();
       if (label) this.tag(g, u, v - 34, label, col);
     };
-    if (rides.ride && (rides.state === 'pickup' || rides.state === 'offer')) pin(rides.ride.spot.x, rides.ride.spot.z, '#ffd23f', `Pick up ${rides.ride.name}`);
-    if (rides.ride && rides.state !== 'idle') pin(rides.ride.dest.x, rides.ride.dest.z, '#2fd36c', rides.riding ? `Drop · ${rides.ride.dest.name}` : null);
+    if (rides.ride && (rides.state === 'pickup' || rides.state === 'offer')) pin(rides.ride.spot.x, rides.ride.spot.z, ROUTE_COL.pickup, `Pick up ${rides.ride.name}`);
+    if (rides.ride && rides.state !== 'idle') pin(rides.ride.dest.x, rides.ride.dest.z, ROUTE_COL.drop, rides.riding ? `Drop · ${rides.ride.dest.name}` : null);
     const wp = this.ctx.waypoint?.();
-    if (wp) pin(wp.x, wp.z, '#ffffff', null);
+    if (wp) pin(wp.x, wp.z, ROUTE_COL.mine, wp.name || 'Your route');
     if (this.ctx.help.mesh) { const hp = this.ctx.help.mesh.position; pin(hp.x, hp.z, '#ffffff', this.ctx.help.name); }
-    // the other players in the city, with their names
+    // the other players in the city: a big disc in their colour with their heading, a soft pulse and their
+    // name, so they're the first thing you see; off the edge of the view, a marker on the edge points to them
+    const now = performance.now() / 1000;
     for (const o of this.ctx.others?.() ?? []) {
-      const [u, v] = this.toScreen(o.x, o.z);
-      if (u < -30 || v < -30 || u > this.w + 30 || v > this.h + 30) continue;
+      let [u, v] = this.toScreen(o.x, o.z);
+      const off = u < 0 || v < 0 || u > this.w || v > this.h;
+      const sel = this.sel?.kind === 'driver' && this.sel.id === o.id;
+      if (off) {
+        const cx = this.w / 2, cy = this.h / 2, dx = u - cx, dy = v - cy, k = Math.min((cx - 34) / Math.abs(dx || 1), (cy - 34) / Math.abs(dy || 1));
+        u = cx + dx * k; v = cy + dy * k;
+        g.save(); g.translate(u, v); g.rotate(Math.atan2(dy, dx));
+        g.fillStyle = o.color; g.strokeStyle = '#111'; g.lineWidth = 2.5;
+        g.beginPath(); g.moveTo(16, 0); g.lineTo(2, -9); g.lineTo(2, 9); g.closePath(); g.fill(); g.stroke();
+        g.restore();
+        g.fillStyle = o.color; g.strokeStyle = '#111'; g.lineWidth = 3; g.beginPath(); g.arc(u, v, 9, 0, 7); g.fill(); g.stroke();
+        this.tag(g, u, v - 22, o.name, o.color);
+        continue;
+      }
+      const pulse = (now * 0.8 + (o.id?.charCodeAt?.(0) ?? 0) * 0.13) % 1;
+      g.save(); g.globalAlpha = (1 - pulse) * 0.5; g.strokeStyle = o.color; g.lineWidth = 3; g.beginPath(); g.arc(u, v, 14 + pulse * 22, 0, 7); g.stroke(); g.restore();
+      if (sel) { g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(u, v, 19, 0, 7); g.stroke(); }
+      g.fillStyle = '#111'; g.beginPath(); g.arc(u, v, 14, 0, 7); g.fill();
+      g.fillStyle = o.color; g.beginPath(); g.arc(u, v, 12, 0, 7); g.fill();
       g.save(); g.translate(u, v); g.rotate(-o.h + Math.PI);
-      g.fillStyle = o.color; g.strokeStyle = '#111'; g.lineWidth = 2.5;
-      g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(0, 4); g.lineTo(-8, 8); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.strokeStyle = '#111'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 6); g.lineTo(0, 3); g.lineTo(-6, 6); g.closePath(); g.fill(); g.stroke();
       g.restore();
-      this.tag(g, u, v - 22, o.name, o.color);
+      this.tag(g, u, v - 28, o.name, o.color);
     }
+    if (this.ctx.others?.().length) this.dirty = true;   // they move: keep redrawing while the map is open
     const pl = this.ctx.player, [px, py] = this.toScreen(pl.pos.x, pl.pos.z);
     g.save(); g.translate(px, py); g.rotate(-pl.heading + Math.PI);
     g.fillStyle = 'rgba(247,198,0,0.25)'; g.beginPath(); g.arc(0, 0, 22, 0, 7); g.fill();
@@ -293,10 +343,35 @@ export class FullMap {
     g.fillStyle = 'rgba(17,21,17,0.9)'; g.beginPath(); g.roundRect(x - w / 2, y - 12, w, 22, 11); g.fill();
     g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + 1);
   }
+  // KALOOR, ERNAKULAM NORTH…: big letter-spaced capitals with the Malayalam name under, like a city map;
+  // the small neighbourhoods only once zoomed in, and all of them fade as you zoom right in on the streets
+  districts(g) {
+    const s = this.scale, fade = Math.max(0, Math.min(1, (1.6 - s) / 0.8));
+    if (!fade) return;
+    g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    for (const d of DISTRICTS) {
+      if (d.rank === 0 && s < 0.45) continue;
+      const [x, y] = this.toScreen(d.x, d.z);
+      if (x < -200 || y < -40 || x > this.w + 200 || y > this.h + 40) continue;
+      const size = d.rank === 2 ? Math.round(Math.min(22, 13 + s * 10)) : d.rank === 1 ? 14 : 12;
+      g.font = `800 ${size}px "Baloo Chettan 2", sans-serif`;
+      g.letterSpacing = `${Math.round(size * 0.28)}px`;
+      g.globalAlpha = fade * (d.rank === 2 ? 0.92 : 0.8);
+      g.lineWidth = 4; g.strokeStyle = 'rgba(16,21,27,0.85)'; g.fillStyle = d.rank === 2 ? '#eef2f6' : '#cfd7df';
+      const t = d.name.toUpperCase();
+      g.strokeText(t, x, y); g.fillText(t, x, y);
+      if (d.ml && d.rank > 0) {
+        g.letterSpacing = '0px'; g.font = `700 ${Math.round(size * 0.62)}px "Anek Malayalam", "Baloo Chettan 2", sans-serif`;
+        g.lineWidth = 3; g.fillStyle = '#b9c3cd';
+        g.strokeText(d.ml, x, y + size * 0.95); g.fillText(d.ml, x, y + size * 0.95);
+      }
+    }
+    g.restore();
+  }
   labels(g) {
     const done = [], { city } = this.ctx;
     g.font = `700 ${this.scale > 0.8 ? 13 : 11}px "Baloo Chettan 2", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineWidth = 3; g.strokeStyle = 'rgba(17,21,17,0.9)'; g.fillStyle = '#efe7cf';
+    g.lineWidth = 3; g.strokeStyle = 'rgba(22,28,35,0.95)'; g.fillStyle = '#f2f4f6';
     for (const e of city.data.edges) {
       if (!e.n || (e.rank ?? 0) < (this.scale > 0.8 ? 1 : 3) || e.len * this.scale < 120) continue;
       const P = e.p ?? e.pts, mid = Math.floor(P.length / 2), a = P[Math.max(0, mid - 1)], b = P[Math.min(P.length - 1, mid + 1)];
