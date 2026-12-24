@@ -18,6 +18,7 @@ Every third-party asset in the game, with its licence and what we changed. Add a
 These ship today, but their source and licence aren't recorded in the repo:
 
 - `public/posters/01.jpg` … `10.jpg`, `public/posters/political/`, `public/posters/real-ads/`
+- `public/posters/real-ads/19.jpg` … `25.jpg` (myG, Kalyan Silks and Sign Laban ads, supplied by the owner Dec 2026 as screenshots; Instagram's buttons painted out, resized to 640 px). Shown on walls and on the back of autos
 - `public/billboards/upi.png`
 - `public/models/tuktuk/` (TukTuk.fbx and its textures, supplied as TukTuk.fbx + Textures.rar). Changed: the nine 4096 px texture tiles baked into one 2048 px atlas, and paint masks added so the panel colours can change (`scripts/build-tuktuk.py`, `src/tuktuk.js`)
 

@@ -10,7 +10,8 @@ import { vcMat, palmGeometry, shadeTreeGeometry, bananaGeometry, autoGeometry } 
 import { mulberry32 } from '../config.js';
 import { Posters } from '../posters.js';
 import { PARTIES, wallSlogan } from '../prints.js';
-import { billboardKit, billboardAt, BOARD, BOARD_COUNT } from '../billboards.js';
+import { billboardKit, billboardAt, BOARD, BOARD_COUNT, AD_BOARDS } from '../billboards.js';
+import { adPrint, AD_COUNT } from '../adprints.js';
 
 export const RANK = { primary: 5, primary_link: 4, secondary: 4, secondary_link: 3, tertiary: 3, tertiary_link: 2, unclassified: 2, residential: 1, living_street: 0, service: 0 };
 const CHUNK = 128;
@@ -122,7 +123,7 @@ function kerala() {
   const sets = {
     films: mk(new Posters()),
     politics: mk(new Posters({ dir: `${base}posters/political`, count: 7, cols: 4, cw: 384, ch: 480, fit: 'contain' })),
-    ads: mk(new Posters({ dir: `${base}posters/real-ads`, count: 18, cols: 6, cw: 384, ch: 480, fit: 'contain' })),
+    ads: mk(new Posters({ dir: `${base}posters/real-ads`, count: 25, cols: 9, cw: 320, ch: 400, fit: 'contain', lead: 7 })),
   };
   // painted party slogans: one texture per party and style
   const slogans = [];
@@ -147,7 +148,7 @@ function posterLayer(P, bucket) {
   return {
     count: P.count, spots: [], bucket,
     add(x, y, z, nx, nz, w, h, idx, worn, tilt = 0) {
-      const [px, py] = P.cell(idx % P.count, worn), W = P.canvas.width, H = P.canvas.height;
+      const [px, py] = P.cell(P.pick(idx), worn), W = P.canvas.width, H = P.canvas.height;
       const u0 = px / W, u1 = (px + P.cw) / W, v1 = 1 - py / H, v0 = 1 - (py + P.ch) / H;
       const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv;
       for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * (u1 - u0), v0 + uv.getY(k) * (v1 - v0));
@@ -807,7 +808,8 @@ export class City {
         const nz = kd.qr ? -dz * Math.cos(BOARD.ANGLE) - pz * Math.sin(BOARD.ANGLE) : -pz;
         if (!open(footprint(x, z, nx, nz, kd.w, kd.vs))) continue;
         if (kd.qr) {
-          g.add(billboardAt(kit, Math.floor(rnd() * BOARD_COUNT), x, z, nx, nz));
+          const q = rnd(), bi = q < 0.65 ? BOARD_COUNT + Math.floor(q / 0.65 * AD_BOARDS) : Math.floor((q - 0.65) / 0.35 * BOARD_COUNT);
+          g.add(billboardAt(kit, bi, x, z, nx, nz));
           this.dynamic.push({ x: x - nx * 0.8, z: z - nz * 0.8, r: 0.5, tag: 'pole', chunk: key });
         } else {
           const tx = nz, tz = -nx, ry = Math.atan2(nx, nz);
@@ -817,10 +819,17 @@ export class City {
           }
           frames.add(new THREE.BoxGeometry(3.8, 5.1, 0.14), '#2a2a2a', x, 5.05, z, 0, ry, 0);
           frames.add(new THREE.BoxGeometry(3.8, 0.1, 0.5), '#444', x, 7.65, z, 0, ry, 0);
-          const roll = rnd(), set = roll < 0.4 ? 'politics' : roll < 0.8 ? 'ads' : 'films';
-          const [pw, ph] = set === 'films' ? [3.5, 4.9] : [3.7, 4.6], P = layers[set], i0 = Math.floor(rnd() * P.count);
-          P.add(x + nx * 0.09, 5.05, z + nz * 0.09, nx, nz, pw, ph, i0, false);
-          P.add(x - nx * 0.09, 5.05, z - nz * 0.09, -nx, -nz, pw, ph, (i0 + 1 + Math.floor(rnd() * (P.count - 1))) % P.count, false);
+          const roll = rnd(), set = roll < 0.2 ? 'politics' : roll < 0.8 ? 'ads' : 'films';
+          const [pw, ph] = set === 'films' ? [3.5, 4.9] : [3.7, 4.6], P = layers[set], i0 = Math.floor(rnd() * P.count), i1 = (i0 + 1 + Math.floor(rnd() * (P.count - 1))) % P.count;
+          if (set === 'ads') {
+            // the campaign, big and sharp: a different ad on each face
+            for (const [s, k] of [[1, i0], [-1, i0 + 1 + (i1 % (AD_COUNT - 1))]]) {
+              const m = adPrint(k, 3.7, 4.9); m.position.set(x + nx * 0.09 * s, 5.05, z + nz * 0.09 * s); m.rotation.y = Math.atan2(nx * s, nz * s); g.add(m);
+            }
+          } else {
+            P.add(x + nx * 0.09, 5.05, z + nz * 0.09, nx, nz, pw, ph, i0, false);
+            P.add(x - nx * 0.09, 5.05, z - nz * 0.09, -nx, -nz, pw, ph, i1, false);
+          }
         }
         cd.boards.push({ x, z, r: kd.w / 2 + 2 });
         break;

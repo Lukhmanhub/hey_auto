@@ -9,6 +9,7 @@ import { buildProps } from './props.js';
 import { vcMat, palmGeometry, bananaGeometry, busGeometry, carGeometry, houseboatGeometry } from './models.js';
 import { Posters, PosterPair } from './posters.js';
 import { buildBillboards } from './billboards.js';
+import { adPrint, AD_COUNT } from './adprints.js';
 import { FILMS, POLITICAL, ADS, PARTIES, wallSlogan, paintedHotel } from './prints.js';
 import { makeMaterials, TexBucket } from './materials.js';
 
@@ -90,11 +91,12 @@ export function onRoad(x, z, margin = 0) {
 
 export function buildWorld(scene) {
   const rand = mulberry32(20261024);
-  const prand = mulberry32(919);   // posters + compound walls get their own stream so the town layout stays put
+  const prand = mulberry32(919);
+  const adBoards = new THREE.Group(); scene.add(adBoards);   // the ad campaign's flex hoardings   // posters + compound walls get their own stream so the town layout stays put
   // every poster slot has a fictional print (default) and the player's real image (optional toggle)
   const posters = new PosterPair(new Posters({ sources: FILMS, cols: 4, cw: 320, ch: 448 }), new Posters());
   const politics = new PosterPair(new Posters({ sources: POLITICAL, cols: 3, cw: 384, ch: 480 }), new Posters({ dir: `${import.meta.env.BASE_URL}posters/political`, count: 7, cols: 4, cw: 384, ch: 480, fit: 'contain' }));
-  const ads = new PosterPair(new Posters({ sources: ADS, cols: 5, cw: 384, ch: 480 }), new Posters({ dir: `${import.meta.env.BASE_URL}posters/real-ads`, count: 18, cols: 6, cw: 384, ch: 480, fit: 'contain' }));
+  const ads = new PosterPair(new Posters({ sources: ADS, cols: 5, cw: 384, ch: 480 }), new Posters({ dir: `${import.meta.env.BASE_URL}posters/real-ads`, count: 25, cols: 9, cw: 320, ch: 400, fit: 'contain', lead: 7 }));
   const bunting = new Bucket();
   const election = { bunting: new Bucket(), signs: new Map(), poles: new Bucket() };   // only shown in election season
   const shops = [];
@@ -579,11 +581,18 @@ export function buildWorld(scene) {
     else solid.box(0.14, 5.1, 3.8, '#2a2a2a', x, 5.05, z);
     if (nz) solid.box(3.8, 0.1, 0.5, '#444', x, 7.65, z + nz * 0.2); else solid.box(0.5, 0.1, 3.8, '#444', x + nx * 0.2, 7.65, z);
     // two-sided flex, a different print on each face
-    const roll = prand(), set = roll < 0.35 ? politics : roll < 0.7 ? ads : posters;
+    const roll = prand(), set = roll < 0.2 ? politics : roll < 0.75 ? ads : posters;
     const [pw, ph] = set === posters ? [3.5, 4.9] : [3.7, 4.6];
-    const a = Math.floor(prand() * set.count);
+    const a = Math.floor(prand() * set.count), b = (a + 1 + Math.floor(prand() * (set.count - 1))) % set.count;
+    if (set === ads) {
+      // the ad campaign, big and sharp: a different ad on each face
+      for (const [s, k] of [[1, a], [-1, a + 1 + (b % (AD_COUNT - 1))]]) {
+        const m = adPrint(k, 3.7, 4.9); m.position.set(x + nx * 0.09 * s, 5.05, z + nz * 0.09 * s); m.rotation.y = Math.atan2(nx * s, nz * s); adBoards.add(m);
+      }
+      return;
+    }
     set.add(x + nx * 0.09, 5.05, z + nz * 0.09, nx, nz, pw, ph, a, false);
-    set.add(x - nx * 0.09, 5.05, z - nz * 0.09, -nx, -nz, pw, ph, (a + 1 + Math.floor(prand() * (set.count - 1))) % set.count, false);
+    set.add(x - nx * 0.09, 5.05, z - nz * 0.09, -nx, -nz, pw, ph, b, false);
   }
   for (let k = 0; k < N; k += 2) {
     hoarding(gx(k) + 30, -HALF - 11, 0, 1);

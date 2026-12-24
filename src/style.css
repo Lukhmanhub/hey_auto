@@ -788,3 +788,9 @@ html.touch #hud:not(.ow-hud) .svc-card { bottom: auto; top: calc(8px + env(safe-
 html.touch #hud:not(.ow-hud) .hp-acts button { font-size: 14px; padding: 4px 12px 0; }
 #hud .svc-card kbd { font-size: 11px; padding: 0 4px; min-width: 16px; margin: 0 0 0 4px; vertical-align: 1px; }
 html.touch #hud:not(.ow-hud) .svc-card kbd { display: none; }
+
+/* cheat code box in the pause menu */
+.cheat-box { display: flex; gap: 6px; align-items: center; }
+.cheat-box input { width: 150px; height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(0,0,0,.18); background: rgba(255,255,255,.7); color: inherit; font: inherit; letter-spacing: .06em; }
+.cheat-box input:focus { outline: 2px solid #ffd21f; outline-offset: 1px; }
+.cheat-box button { height: 32px; }

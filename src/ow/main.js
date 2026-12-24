@@ -5,6 +5,7 @@
 import { guardContext, blankWatch } from '../gpuguard.js';
 import { roofs } from '../roofs.js';
 import * as THREE from 'three';
+import { cheatKeys, cheatField } from '../cheats.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, lerp } from '../config.js';
 import { Post, loadSkies } from '../post.js';
@@ -146,7 +147,8 @@ progress(0.75);
 // ---------- your auto ----------
 const stands = city.places.filter((p) => p.kind === 'stand');
 const homeStand = () => (D.stand ? stands.reduce((b, s) => (Math.hypot(s.x - D.stand.x, s.z - D.stand.z) < Math.hypot(b.x - D.stand.x, b.z - D.stand.z) ? s : b), stands[0]) : stands[0]);
-const look = () => ({ body: colorOf().body, trim: colorOf().trim, quote: D.auto.quote, plate: D.auto.plate, led: LIGHTS.find((l) => l.id === D.auto.lights)?.color ?? null });
+const plateAd = () => { let h = 0; for (const ch of String(D.auto.plate)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+const look = () => ({ body: colorOf().body, trim: colorOf().trim, quote: D.auto.quote, plate: D.auto.plate, ad: D.auto.ad ?? plateAd(), led: LIGHTS.find((l) => l.id === D.auto.lights)?.color ?? null });
 const colorOf = () => COLORS.find((c) => c.id === D.auto.color) ?? COLORS[0];
 const spawn = standSpawn(homeStand());
 const player = new Player(scene, spawn.x, spawn.z, spawn.h, look());
@@ -483,9 +485,24 @@ function renewAuto(why) {
   for (const k in D.damage) D.damage[k] = 0;
   D.petrol = Math.max(D.petrol, 50);
   sound.ding?.(); saveNow();
-  note('cash', why === 'menu' ? 'Auto rebuilt' : 'Auto renewed', 'Good as new · no damage, at least half a tank');
+  note(why === 'cheat' ? 'info' : 'cash', why === 'menu' ? 'Auto rebuilt' : why === 'cheat' ? 'Aspirine' : 'Auto renewed', 'Good as new · no damage, at least half a tank');
   stats.track('ow', { k: 'renew', how: why });
 }
+// ---------- cheat codes (src/cheats.js): type them while driving, or in the pause menu ----------
+function cheat(code, how) {
+  if (!running) return;
+  if (how === 'keys' && paused) setPaused(false);   // the P in "aspirine" paused the game on the way
+  if (fmap.open) toggleMap();   // "leavemealone" has an M in it
+  if (code === 'aspirine') renewAuto('cheat');
+  if (code === 'leavemealone') {
+    police.leaveAlone(90);
+    note('police', 'Leave me alone', 'The police lose interest · 90 seconds');
+  }
+  sound.ding?.();
+  stats.track('set', { k: 'cheat', v: code });   // counted on the dashboard as set:cheat=…
+}
+cheatKeys(cheat);
+cheatField($('ps-cheat'), $('ps-cheat-go'), (c) => { cheat(c, 'box'); $('ps-cheat').placeholder = 'Done'; }, () => { $('ps-cheat').placeholder = 'Not a code'; });
 let renewHintT = 20;
 function updateRenewals(dt) {
   // broken down and can't pay the workshop: say where the free fix is (every few minutes, not more)

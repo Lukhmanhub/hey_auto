@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { AD_COUNT, adFlexGeometry, adFlexMaterial, adFlexNight } from './adprints.js';
 import { gx, B as BLOCK, LANDMARKS, N, HALF, METRO_LINE, CANAL_ROW, ONE_WAY_ROWS, ONE_WAY_COLS } from './config.js';
 
 // Eight big unipole hoardings, each with a classic Malayalam auto-stand joke and the UPI QR
@@ -55,17 +56,23 @@ export function buildBillboards(scene, col, start) {
   const faces = [];
 
   const spots = chooseSpots(col, start);
+  // two boards in three carry the ad campaign, full size; the rest a joke and the UPI QR
+  let jokes = 0, ads = 0;
   spots.forEach((s, i) => {
-    const b = BOARDS[i % BOARDS.length];
     const { x, z, nx, nz } = s;
-    const canvas = document.createElement('canvas');
-    canvas.width = CW; canvas.height = CH;
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.12, roughness: 0.7 });
-    faces.push({ canvas, tex, b, mat });
-    draw(canvas.getContext('2d'), b, null);
+    const isAd = i % 3 !== 2;
+    let mat, faceGeo = face;
+    if (isAd) { mat = adFlexMaterial(); faceGeo = adFlexGeometry(ads++, W); } else {
+      const b = BOARDS[jokes++ % BOARDS.length];
+      const canvas = document.createElement('canvas');
+      canvas.width = CW; canvas.height = CH;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.12, roughness: 0.7 });
+      faces.push({ canvas, tex, b, mat });
+      draw(canvas.getContext('2d'), b, null);
+    }
 
     const g = new THREE.Group();
     g.position.set(x, 0, z);
@@ -78,7 +85,7 @@ export function buildBillboards(scene, col, start) {
     for (const by of [BASE + 0.6, BASE + H - 0.6]) add(beam, steel, 0, by, -0.35);
     for (const sx of [-W / 2 + 0.3, -W / 6, W / 6, W / 2 - 0.3]) add(stud, steel, sx, cy, -0.27);
     add(frame, back, 0, cy, -0.1);                                        // front face of the frame at z = 0
-    add(face, mat, 0, cy, 0.015, false);
+    add(faceGeo, mat, 0, cy, 0.015, false);
     add(walk, steel, 0, BASE - 0.28, 0.35);
     for (const sx of [-W / 2 + 0.4, 0, W / 2 - 0.4]) add(bracket, steel, sx, BASE - 0.34, 0.35);
     for (const sx of [-2.4, 0, 2.4]) {
@@ -98,6 +105,7 @@ export function buildBillboards(scene, col, start) {
     spots,
     setNight(n) {
       for (const fc of faces) fc.mat.emissiveIntensity = 0.12 + n * 0.45;   // printed flex pops a little even on grey days
+      adFlexNight(n);
       lampMat.emissiveIntensity = n * 2.5;
     },
   };
@@ -252,6 +260,7 @@ function roundRect(x, X, Y, w, h, r) {
 // steel is merged per board into one vertex-coloured mesh: 3 draws a board (steel, face, lamps).
 let KIT = null;
 export const BOARD_COUNT = BOARDS.length;
+export const AD_BOARDS = AD_COUNT;   // billboardAt(kit, BOARD_COUNT + k) shows ad k
 export const BOARD = { W, H, BASE, ANGLE };
 export function billboardKit(vcMat) {
   if (KIT) return KIT;
@@ -286,7 +295,7 @@ export function billboardKit(vcMat) {
   KIT = {
     steel: mergeGeometries(st.parts.map((g) => (g.index ? g.toNonIndexed() : g))),
     lamps: mergeGeometries(lamps), face, faces, lampMat, vcMat,
-    setNight(n) { for (const fc of faces) fc.mat.emissiveIntensity = 0.12 + n * 0.45; lampMat.emissiveIntensity = n * 2.5; },
+    setNight(n) { for (const fc of faces) fc.mat.emissiveIntensity = 0.12 + n * 0.45; adFlexNight(n); lampMat.emissiveIntensity = n * 2.5; },
   };
   return KIT;
 }
@@ -296,7 +305,9 @@ export function billboardAt(kit, i, x, z, nx, nz) {
   g.position.set(x, 0, z);
   g.rotation.y = Math.atan2(nx, nz);
   const s = new THREE.Mesh(kit.steel, kit.vcMat); s.castShadow = true; s.receiveShadow = true;
-  const f = new THREE.Mesh(kit.face, kit.faces[i % kit.faces.length].mat);
+  let f;
+  if (i >= BOARD_COUNT) { f = new THREE.Mesh(adFlexGeometry(i - BOARD_COUNT, W), adFlexMaterial()); f.position.set(0, BASE + H / 2, 0.015); }
+  else f = new THREE.Mesh(kit.face, kit.faces[i % kit.faces.length].mat);
   const l = new THREE.Mesh(kit.lamps, kit.lampMat);
   for (const m of [s, f, l]) m.userData.shared = true;   // shared geometry: a dropped chunk mustn't dispose it
   g.add(s, f, l);

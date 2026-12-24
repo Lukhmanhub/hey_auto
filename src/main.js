@@ -22,6 +22,7 @@ import { Sound } from './audio.js';
 import { Hud, PLACE_COL } from './hud.js';
 import { TOUCH, touch, initTouch, releaseTouch, goFullscreen } from './touch.js';
 import * as stats from './analytics.js';
+import { cheatKeys, cheatField } from './cheats.js';
 import { Multiplayer, HEAR, micHelp } from './multiplayer.js';
 import { initLobby } from './lobby.js';
 import { Care, PARTS, TUNE } from './ow/care.js';
@@ -1622,8 +1623,27 @@ if (new URLSearchParams(location.search).has('dev')) {
 }
 
 // handy for debugging from the console
+// ---------- cheat codes (src/cheats.js): type them while driving, or in the pause menu ----------
+function cheat(code, how) {
+  if (!running) return;
+  if (how === 'keys' && paused) setPaused(false);   // the P in "aspirine" paused the game on the way
+  if (mapOpen) townMap(false);   // "leavemealone" has an M in it
+  if (code === 'aspirine') {
+    for (const k in car.damage) car.damage[k] = 0;
+    hud.toast('info', 'Aspirine', 'Good as new · no damage');
+  }
+  if (code === 'leavemealone') {
+    police.leaveAlone(90);
+    hud.toast('police', 'Leave me alone', 'The police lose interest · 90 seconds');
+  }
+  sound.ding?.();
+  stats.track('set', { k: 'cheat', v: code });   // counted on the dashboard as set:cheat=…
+}
+cheatKeys(cheat);
+cheatField(document.getElementById('p-cheat'), document.getElementById('p-cheat-go'), (c) => { cheat(c, 'box'); document.getElementById('p-cheat').placeholder = 'Done'; }, () => { document.getElementById('p-cheat').placeholder = 'Not a code'; });
 window.__ottam = { vfx, skies, post, player, traffic, peds, missions, world, rules, sound, hud, setRain, input, scene, camera, police, townMap, unstick, asker, driverAsk };
 window.__ottam.setHour = (h) => { gameHour = h; };
+window.__ottam.car = car;
 window.__ottam.setCam = (m) => { camMode = m; };
 window.__ottam.renderer = renderer;
 Object.assign(window.__ottam, { care, help, services, car, money, standTow, crowd, blocks });

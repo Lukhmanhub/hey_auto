@@ -292,3 +292,10 @@ html.touch .k-desk, html:not(.touch) .k-touch { display: none; }
 @media (prefers-reduced-motion: reduce) { .ow-micchip[data-st="air"] { animation: none; } }
 html.touch .ow-micchip { height: 26px; font-size: 11px; }
 .ow-micchip { white-space: nowrap; }
+
+/* cheat code box in the pause menu */
+.ow-cheat { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; }
+.ow-cheat label { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .7; white-space: nowrap; }
+.ow-cheat input { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.3); color: inherit; font: inherit; letter-spacing: .06em; }
+.ow-cheat input:focus { outline: 2px solid #ffd21f; outline-offset: 1px; }
+.ow-cheat button { height: 34px; }

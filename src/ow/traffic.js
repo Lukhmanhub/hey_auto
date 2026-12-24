@@ -2,7 +2,7 @@
 // They keep left, follow whoever is in front (you included), take turns through junctions, and only exist
 // within a few hundred metres of the player, so the whole city costs the same as one neighbourhood.
 import * as THREE from 'three';
-import { carGeometry, busGeometry, scooterGeometry, autoGeometry, tempoGeometry, goodsAutoGeometry, vcMat, autoBackDecals, AUTO_NAMES, randomPlate, policeGeometry, policeExtras, tuktukReady, tukTrafficAuto, tukBackDecals } from '../models.js';
+import { carGeometry, busGeometry, scooterGeometry, autoGeometry, tempoGeometry, goodsAutoGeometry, vcMat, autoBackDecals, AUTO_NAMES, randomPlate, AUTO_AD_COUNT, vehicleAds, policeGeometry, policeExtras, tuktukReady, tukTrafficAuto, tukBackDecals } from '../models.js';
 import { vehicleLights } from '../traffic.js';
 import { mulberry32 } from '../config.js';
 
@@ -54,8 +54,9 @@ export class OWTraffic {
     const tuk = type === 'auto' && tuktukReady();
     const m = tuk ? tukTrafficAuto(...cols) : new THREE.Mesh(geo, vcMat);
     m.castShadow = true;
-    if (type === 'auto') { const d = autoBackDecals(AUTO_NAMES[Math.floor(r() * AUTO_NAMES.length)], randomPlate(r)); m.add(tuk ? tukBackDecals(d) : d); }
+    if (type === 'auto') { const d = autoBackDecals(AUTO_NAMES[Math.floor(r() * AUTO_NAMES.length)], randomPlate(r), Math.random() < 0.9 ? Math.floor(Math.random() * AUTO_AD_COUNT) : null); m.add(tuk ? tukBackDecals(d) : d); }
     if (type === 'police') { const x = policeExtras(); m.add(x); m.userData.bar = x.userData.bar; }
+    const ads = vehicleAds(type === 'bus' ? 'busOpen' : type); if (ads) m.add(ads);
     m.add(vehicleLights({ type, halfLen: TYPES[type].halfLen }));
     return m;
   }

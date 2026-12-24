@@ -3,7 +3,7 @@
 // "city" room on the stand server, stand-server/src/index.js); each player's money, rides and save stay
 // their own. No connection (offline, blocked, ?solo): you simply drive alone, and it keeps trying quietly.
 import * as THREE from 'three';
-import { autoGeometry, vcMat, makePerson, poseSeated, tuktukReady, tukTrafficAuto } from '../models.js';
+import { autoGeometry, vcMat, makePerson, poseSeated, tuktukReady, tukTrafficAuto, autoAd } from '../models.js';
 import { viewSize } from '../view.js';
 import { COLORS } from './save.js';
 import { Multiplayer, HEAR } from '../multiplayer.js';
@@ -146,6 +146,10 @@ export class CityNet {
     const body = tuktukReady() ? tukTrafficAuto(c.body, c.trim) : new THREE.Mesh(autoGeometry(c.body, c.trim), vcMat);
     body.castShadow = true;
     root.add(body);
+    // an ad on the back canopy, the same one each time for this driver
+    let hid = 0; for (const ch of String(id)) hid = (hid * 31 + ch.charCodeAt(0)) >>> 0;
+    const ad = autoAd(hid); if (tuktukReady()) ad.position.z += 0.055;
+    root.add(ad);
     // a roof flag in the driver's tag colour, so other players stand out from the town's autos
     const flag = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 0.5), new THREE.MeshStandardMaterial({ color: m.color, emissive: m.color, emissiveIntensity: 0.35, roughness: 0.5 }));
     flag.position.set(0, 2.1, 0.3);

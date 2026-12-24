@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Bucket, paint, FONT_PAINT } from './util.js';
+import { AD_COUNT, adPrint, adFlex } from './adprints.js';
 import { humansReady, createHuman } from './humans.js';
 import { tuktukReady, tuktukPlayer, tuktukWhole, livery, TUK } from './tuktuk.js';
 export { tuktukReady };
@@ -88,7 +89,44 @@ function decal(key, draw, w, h) {
   }
   return decalCache.get(key);
 }
-export function autoBackDecals(name, plate) {
+// Ads on the back canopy, the way Kochi autos carry them (src/adprints.js)
+export const AUTO_AD_COUNT = AD_COUNT;
+const adPlane = adPrint;
+// the ad panel, centred on the back canopy above the quote (classic auto coordinates; tukBackDecals shifts it)
+export function autoAd(i) {
+  const m = adPlane(i, 0.9, 0.52);
+  m.position.set(0, 1.51, -1.33); m.rotation.y = Math.PI;
+  return m;
+}
+// Where the town's other vehicles carry the same ads. face 0 = the back (z−), ±1 = the right / left side;
+// tilt leans a print with a raked rear window; flex = a 2:1 wide print w metres across.
+// A bus wears a big one on its back and a wide flex down each side over the rear windows, as Kerala buses do;
+// with its painted name on the sides (Standard's buses) the side flex keeps to the rear half.
+const AD_SPOTS = {
+  bus: [{ y: 1.8, z: -5.03, w: 2.3, h: 2.0 }, { x: 1.272, y: 2.0, z: -3.3, flex: 3.0, face: 1 }, { x: -1.272, y: 2.0, z: -3.3, flex: 3.0, face: -1 }],
+  busOpen: [{ y: 1.8, z: -5.03, w: 2.3, h: 2.0 }, { x: 1.272, y: 1.98, z: -2.6, flex: 3.5, face: 1 }, { x: -1.272, y: 1.98, z: -2.6, flex: 3.5, face: -1 }],
+  car: [{ y: 1.2, z: -1.27, w: 1.0, h: 0.34, tilt: 0.35, off: 0.035 }],          // a vinyl print over the rear glass, as taxis do
+  mini: [{ y: 1.33, z: -1.74, w: 1.0, h: 0.34, tilt: 0.32, off: 0.035 }],
+  tempo: [{ y: 0.95, z: -2.39, w: 1.5, h: 0.48 }],
+  goods: [{ y: 1.3, z: -0.02, w: 0.9, h: 0.5 }],                                // the back of the cab, above the load
+  van: [{ y: 1.4, z: -2.17, w: 1.3, h: 0.7 }],
+};
+const AD_SHARE = { bus: 1, busOpen: 1, car: 0.5, mini: 0.5, tempo: 0.75, goods: 0.75, van: 0.6 };
+// ads for one traffic vehicle (or null); type 'busOpen' = a bus without a painted side name
+export function vehicleAds(type) {
+  const spots = AD_SPOTS[type];
+  if (!spots || Math.random() >= AD_SHARE[type]) return null;
+  const g = new THREE.Group(), ad = Math.floor(Math.random() * AD_COUNT);
+  for (const { x = 0, y, z, w, h, flex, face = 0, tilt = 0, off = 0 } of spots) {
+    const m = flex ? adFlex(ad, flex) : adPlane(ad, w, h);
+    if (face) { m.position.set(x, y, z); m.rotation.y = face * Math.PI / 2; g.add(m); continue; }
+    const pivot = new THREE.Group(); pivot.position.set(x, y, z); pivot.rotation.x = tilt;
+    m.position.z = -off; m.rotation.y = Math.PI; pivot.add(m); g.add(pivot);
+  }
+  return g;
+}
+// ad: which back ad (index), or null for none; with an ad the quote moves down to make room
+export function autoBackDecals(name, plate, ad = null) {
   const g = new THREE.Group();
   // a phrase with a comma is painted on two lines ("ചുംബിക്കല്ലേ മുത്തേ, / വാടകക്ക് ആണ്")
   const lines = name.split(/,\s*/);
@@ -113,10 +151,12 @@ export function autoBackDecals(name, plate) {
     x.font = `800 ${h * 0.56}px "Baloo Chettan 2", sans-serif`; x.fillText(plate, w / 2, h * 0.56, w - 16);
   }, 256, 96);
   const n = new THREE.Mesh(new THREE.PlaneGeometry(two ? 1.18 : 0.95, two ? 0.4 : 0.24), nameMat);
-  n.position.set(0, two ? 1.24 : 1.27, -1.33); n.rotation.y = Math.PI;
+  n.position.set(0, ad == null ? (two ? 1.24 : 1.27) : (two ? 1.07 : 1.1), -1.33); n.rotation.y = Math.PI;
+  if (ad != null && two) n.scale.setScalar(0.8);
   const p = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), plateMat);
   p.position.set(0, 0.76, -1.215); p.rotation.y = Math.PI;
   g.add(n, p);
+  if (ad != null) g.add(autoAd(ad));
   return g;
 }
 // Private buses carry a painted name on both sides and the front board
@@ -154,7 +194,7 @@ function makeTukAuto(opt) {
   t.front.position.y = TUK.frontAxle.y; t.fork.position.y = TUK.frontAxle.y;
   frontPivot.add(t.front, t.fork);
   root.add(frontPivot, t.rear);
-  const back = autoBackDecals(opt.quote ?? 'ചുംബിക്കല്ലേ മുത്തേ, വാടകക്ക് ആണ്', opt.plate ?? 'KL 07 AU 4321');
+  const back = autoBackDecals(opt.quote ?? 'ചുംബിക്കല്ലേ മുത്തേ, വാടകക്ക് ആണ്', opt.plate ?? 'KL 07 AU 4321', opt.ad === undefined ? Math.floor(Math.random() * AUTO_AD_COUNT) : opt.ad);
   body.add(tukBackDecals(back));
   let led = null;
   if (opt.led) {
@@ -234,7 +274,7 @@ export function makePlayerAuto(opt = {}) {
   const rl = mkWheel(-0.62, -0.72), rr = mkWheel(0.62, -0.72);
   root.add(frontPivot, rl, rr);
 
-  body.add(autoBackDecals(opt.quote ?? 'ചുംബിക്കല്ലേ മുത്തേ, വാടകക്ക് ആണ്', opt.plate ?? 'KL 07 AU 4321'));
+  body.add(autoBackDecals(opt.quote ?? 'ചുംബിക്കല്ലേ മുത്തേ, വാടകക്ക് ആണ്', opt.plate ?? 'KL 07 AU 4321', opt.ad === undefined ? Math.floor(Math.random() * AUTO_AD_COUNT) : opt.ad));
   // a strip of LEDs along the canopy edge, as every proud Kochi auto has
   let led = null;
   if (opt.led) {

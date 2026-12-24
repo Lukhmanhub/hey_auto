@@ -6,9 +6,10 @@ import { Bucket } from './util.js';
 // atlas: row pairs hold a "fresh" and a "weathered" (faded, stained, torn) copy
 // of each image, so every poster of a set is a single merged mesh / draw call.
 export class Posters {
-  constructor({ dir = `${import.meta.env.BASE_URL}posters`, count = 10, cols = 5, cw = 256, ch = 384, fit = 'cover', sources = null } = {}) {
+  // lead: the last N images are the newest campaign, and get half of all placements
+  constructor({ dir = `${import.meta.env.BASE_URL}posters`, count = 10, cols = 5, cw = 256, ch = 384, fit = 'cover', sources = null, lead = 0 } = {}) {
     if (sources) count = sources.length;
-    Object.assign(this, { dir, cols, cw, ch, fit, sources });
+    Object.assign(this, { dir, cols, cw, ch, fit, sources, lead });
     this.canvas = document.createElement('canvas');
     this.canvas.width = cols * cw;
     this.canvas.height = Math.ceil(count / cols) * 2 * ch;
@@ -48,6 +49,13 @@ export class Posters {
     }
   }
 
+  // which image a placement shows (placements pick 0..count-1 at random)
+  pick(i) {
+    if (!this.lead) return i % this.count;
+    const h = Math.imul(i + 1, 2654435761) >>> 0, old = this.count - this.lead;
+    return h & 1 ? old + (h >>> 1) % this.lead : (h >>> 1) % old;
+  }
+
   cell(i, worn) {
     const col = i % this.cols, row = Math.floor(i / this.cols) * 2 + (worn ? 1 : 0);
     return [col * this.cw, row * this.ch];
@@ -55,7 +63,7 @@ export class Posters {
 
   // Paste one poster. (x,y,z) = centre on the wall surface, (nx,nz) = wall normal.
   add(x, y, z, nx, nz, w, h, idx, worn, tilt = 0) {
-    const [px, py] = this.cell(idx, worn);
+    const [px, py] = this.cell(this.pick(idx), worn);
     const W = this.canvas.width, H = this.canvas.height;
     const u0 = px / W, u1 = (px + this.cw) / W, v1 = 1 - py / H, v0 = 1 - (py + this.ch) / H;
     const g = new THREE.PlaneGeometry(w, h);

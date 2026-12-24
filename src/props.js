@@ -3,7 +3,7 @@ import { roofs } from './roofs.js';
 import { N, B, HALF, BOUND, LANDMARKS, gx, blockKind, hasFootpath } from './config.js';
 import { Bucket, signTexture, FONT_PAINT } from './util.js';
 import { onRoad } from './world.js';
-import { vcMat, makePerson, poseSeated, autoGeometry, autoBackDecals, AUTO_NAMES, randomPlate, shadeTreeGeometry, bushGeometry } from './models.js';
+import { vcMat, makePerson, poseSeated, autoGeometry, autoBackDecals, AUTO_AD_COUNT, AUTO_NAMES, randomPlate, shadeTreeGeometry, bushGeometry } from './models.js';
 import { ADS } from './prints.js';
 
 const Box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
@@ -147,7 +147,7 @@ export function buildProps(ctx) {
       const x = cx - 20 + k * 2.2;
       const m = new THREE.Mesh(autoGeometry(k % 2 ? '#2e7d32' : '#f4c20d', k % 2 ? '#f4c20d' : '#151515'), vcMat);
       m.position.set(x, 0.03, z); m.rotation.y = Math.PI; m.castShadow = true;
-      m.add(autoBackDecals(AUTO_NAMES[(k + 3) % AUTO_NAMES.length], randomPlate(prand)));
+      m.add(autoBackDecals(AUTO_NAMES[(k + 3) % AUTO_NAMES.length], randomPlate(prand), k % 4 === 3 ? null : k % AUTO_AD_COUNT));
       scene.add(m); col.addCentered(x, z, 1.4, 2.6, 'vehicle');
     }
     addSign(`astand${kind}`, () => signTexture('ഓട്ടോ സ്റ്റാൻഡ്', 'Auto Stand · Prepaid', '#f2c200', '#111', 512, 160, FONT_PAINT), 2.4, 0.75, cx - 23.5, 2.1, z - 1.0, 0, -1);

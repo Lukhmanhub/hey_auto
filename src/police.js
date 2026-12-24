@@ -56,7 +56,7 @@ export class Police {
 
   // a rule broken in front of a patrol? true when the police took it over (no camera fine then)
   witness(v, player) {
-    if (!POLICE_FINE[v.type] || v.type === 'bump') return false;
+    if (!POLICE_FINE[v.type] || v.type === 'bump' || this.calm > 0) return false;
     const ch = this.chase;
     if (ch) {
       if (ch.stage !== 'booking' && !ch.items.some((i) => i.type === v.type)) ch.items.push({ type: v.type, detail: v.detail });
@@ -96,6 +96,7 @@ export class Police {
     this.t += dt;
     this.record(player);
     if (this.heat > 0) this.heat -= dt;
+    if (this.calm > 0) this.calm -= dt;
     const ch = this.chase;
     if (!ch) {
       // they remember the plate of an auto that ran
@@ -225,7 +226,7 @@ export class Police {
   }
   // the player rammed a patrol jeep
   rammed(car, player) {
-    if (!car?.police) return;
+    if (!car?.police || this.calm > 0) return;
     if (this.chase?.car === car) {
       if (!this.chase.items.some((i) => i.type === 'crash')) this.chase.items.push({ type: 'crash' });
       if (this.chase.stage === 'pull' && Math.abs(player.speed) < 5) this.book(this.chase);
@@ -292,6 +293,8 @@ export class Police {
     this.release(car);
     this.drawBanner(null);
   }
+  // the "leavemealone" cheat: drop any chase, forget the plate, and look the other way for a while
+  leaveAlone(s = 90) { this.cancel(); this.calm = s; }
   // a reset that isn't the player's doing (mode switch, tow): forget the chase
   cancel() { if (this.chase) this.end(); this.heat = 0; this.trail.length = 0; }
 

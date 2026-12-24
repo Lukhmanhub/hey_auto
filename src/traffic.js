@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { N, B, LANE, gx, edgeAllowed, mulberry32 } from './config.js';
 import {
-  carGeometry, busGeometry, scooterGeometry, autoGeometry, vcMat, autoBackDecals, AUTO_NAMES, randomPlate,
+  carGeometry, busGeometry, scooterGeometry, autoGeometry, vcMat, autoBackDecals, AUTO_NAMES, randomPlate, AUTO_AD_COUNT, vehicleAds,
   busDecals, BUS_NAMES, conductorGeometry, elephantGeometry, cowGeometry, fishCycleGeometry, ambassadorGeometry,
   tempoGeometry, goodsAutoGeometry, tuktukReady, tukTrafficAuto, tukBackDecals, schoolVanGeometry, jeepGeometry, miniGeometry, benzGeometry, vcPaint, policeGeometry, policeExtras,
 } from './models.js';
@@ -237,7 +237,8 @@ export class Traffic {
         c.mesh.add(busDecals(c.gov ? 'കെ.ആർ.ടി.സി' : BUS_NAMES[Math.floor(r() * BUS_NAMES.length)], c.gov ? ['#f2c200', '#7a0a0a'] : [c.cols[1], c.cols[0]], c.gov));
         if (!c.gov) { const cd = new THREE.Mesh(conductorGeometry(), vcMat); cd.position.set(1.3, 0.2, 3.9); cd.rotation.y = Math.PI / 2; c.mesh.add(cd); }
       }
-      if (type === 'auto') { const d = autoBackDecals(AUTO_NAMES[1 + Math.floor(r() * (AUTO_NAMES.length - 1))], randomPlate(r)); c.mesh.add(c.tuk ? tukBackDecals(d) : d); }
+      if (type === 'auto') { const d = autoBackDecals(AUTO_NAMES[1 + Math.floor(r() * (AUTO_NAMES.length - 1))], randomPlate(r), Math.random() < 0.9 ? Math.floor(Math.random() * AUTO_AD_COUNT) : null); c.mesh.add(c.tuk ? tukBackDecals(d) : d); }
+      { const ads = vehicleAds(type); if (ads) c.mesh.add(ads); }
       if (!c.reckless) c.max *= 0.85 + r() * 0.3;
       if (opts.follow) c.max = opts.follow.max * (0.97 + r() * 0.06);
       this.scene.add(c.mesh);
