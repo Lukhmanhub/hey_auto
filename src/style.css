@@ -581,9 +581,15 @@ html.touch .seg button.ro { color: var(--text); min-width: 30px; cursor: default
 html.touch .pause-actions button { padding: 11px 0 8px; font-size: 16px; }
 /* phones: a close button where thumbs expect it, and the pause card never pushes "Back on the road"
    off the screen: the settings scroll inside, the header and the buttons stay put */
-.x-close { position: absolute; top: 12px; right: 12px; z-index: 2; width: 40px; height: 40px; border: 0; border-radius: 50%; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.12); color: var(--text); cursor: pointer; }
-.x-close svg { width: 18px; height: 18px; }
-.x-close:active { background: rgba(255, 255, 255, 0.24); }
+.x-close { position: absolute; top: 24px; right: 24px; z-index: 2; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.1); color: var(--text); cursor: pointer; transition: background 0.15s ease, transform 0.15s ease; }
+.x-close svg { width: 16px; height: 16px; display: block; }
+.x-close:hover { background: rgba(255, 255, 255, 0.2); }
+.x-close:active { background: rgba(255, 255, 255, 0.28); transform: scale(0.94); }
+.x-close:focus-visible { outline: 2px solid var(--auto); outline-offset: 2px; }
+.x-close[hidden] { display: none; }
+html.touch .x-close { top: 16px; right: 16px; }
+.x-close.t-only { display: none; }
+html.touch .x-close.t-only { display: inline-flex; }
 html.touch .pause-card { display: flex; flex-direction: column; max-height: calc(100dvh - 22px - env(safe-area-inset-top)); }
 html.touch .pause-card > * { flex: none; }
 html.touch .pause-card .logo, html.touch .lobby-card .logo { padding-right: 48px; }
@@ -790,7 +796,12 @@ html.touch #hud:not(.ow-hud) .hp-acts button { font-size: 14px; padding: 4px 12p
 html.touch #hud:not(.ow-hud) .svc-card kbd { display: none; }
 
 /* cheat code box in the pause menu */
-.cheat-box { display: flex; gap: 6px; align-items: center; }
-.cheat-box input { width: 150px; height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(0,0,0,.18); background: rgba(255,255,255,.7); color: inherit; font: inherit; letter-spacing: .06em; }
+.cheat-box { display: flex; gap: 8px; align-items: center; }
+.cheat-box input { width: 168px; min-width: 0; height: 36px; padding: 2px 14px 0; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(0, 0, 0, 0.3); color: var(--text); font: 600 14px var(--ui); letter-spacing: .04em; }
+.cheat-box input::placeholder { color: var(--muted); opacity: .7; }
 .cheat-box input:focus { outline: 2px solid #ffd21f; outline-offset: 1px; }
-.cheat-box button { height: 32px; }
+.cheat-box button { flex: none; height: 36px; padding: 3px 16px 0; border: 0; border-radius: 99px; font: 800 14px var(--ui); cursor: pointer; }
+.cheat-box button:hover { filter: brightness(1.2); }
+/* a menu is open: the game's own cards, dials and notes don't peek out round it */
+body:has(#pause:not([hidden])) #hud, body:has(#ow-pause:not([hidden])) #hud { opacity: 0; pointer-events: none; }
+body:has(#pause:not([hidden])) .radio-note, body:has(#ow-pause:not([hidden])) .radio-note { opacity: 0; }

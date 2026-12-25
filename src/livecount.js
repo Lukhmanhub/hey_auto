@@ -15,6 +15,7 @@ const CSS = `
 .live-count i { width: 7px; height: 7px; border-radius: 50%; background: #ff4a3a; box-shadow: 0 0 0 0 rgba(255, 74, 58, 0.6); animation: live-pulse 1.8s infinite; }
 .live-count b { font-family: "Share Tech Mono", ui-monospace, monospace; font-size: 14px; font-weight: 400; color: #fff; }
 body.asking .live-count, body:has(#speech:not([hidden])) .live-count { opacity: 0; }   /* a talking card takes the top */
+body:has(.overlay:not([hidden]):not(#title):not(#rotate)) .live-count { opacity: 0; }   /* a menu card is open: don't sit on its top edge */
 html.touch .live-count { top: 4px; font-size: 11px; padding: 3px 10px 2px 8px; }
 @keyframes live-pulse { 70% { box-shadow: 0 0 0 7px rgba(255, 74, 58, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 74, 58, 0); } }
 @media (prefers-reduced-motion: reduce) { .live-count i { animation: none; } }

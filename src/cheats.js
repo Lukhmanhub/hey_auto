@@ -2,7 +2,8 @@
 // write it in the pause menu's "Cheat code" box.
 //   leavemealone — the police drop the chase and leave you alone for a while
 //   aspirine     — the auto is repaired on the spot
-export const CHEATS = ['leavemealone', 'aspirine'];
+//   unstick      — Open World: the auto is put back on the nearest road (also: hold R)
+export const CHEATS = ['leavemealone', 'aspirine', 'unstick'];
 
 const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
 

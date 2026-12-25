@@ -463,7 +463,7 @@ function setWaypoint(place, route) {
 function clearWaypoint() { waypoint = null; wpBeam.visible = false; fmap.dirty = true; $('ow-wp').hidden = true; }
 $('ow-wp').addEventListener('click', (e) => { if (e.target.classList.contains('wp-x')) clearWaypoint(); else toggleMap(true); });
 // ---------- auto renewal: green rings around the city; drive through one and your auto is as good as new ----------
-// (free, so nobody gets stuck with a broken auto and no money; also Pause → Rebuild my auto)
+// (free, so nobody gets stuck with a broken auto and no money; also the code "aspirine")
 const RENEW_COL = '#19e3b1';
 const renewals = (() => {
   // eight stands spread across the map (each next one as far as possible from those already picked)
@@ -495,6 +495,7 @@ function cheat(code, how) {
   if (how === 'keys' && paused) setPaused(false);   // the P in "aspirine" paused the game on the way
   if (fmap.open) toggleMap();   // "leavemealone" has an M in it
   if (code === 'aspirine') renewAuto('cheat');
+  if (code === 'unstick') { if (how === 'keys') camMode = (camMode + 2) % 3; if (paused) setPaused(false); unstick(); }   // typed while driving, its C changed the camera on the way: put it back
   if (code === 'leavemealone') {
     police.leaveAlone(90);
     note('police', 'Leave me alone', 'The police lose interest · 90 seconds');
@@ -513,7 +514,7 @@ function updateRenewals(dt) {
       renewHintT = 240;
       const n = renewals.reduce((b, r) => (Math.hypot(r.x - player.pos.x, r.z - player.pos.z) < Math.hypot(b.x - player.pos.x, b.z - player.pos.z) ? r : b), renewals[0]);
       const d = n ? Math.hypot(n.x - player.pos.x, n.z - player.pos.z) : 0;
-      note('info', 'Free repair nearby', `Drive through the green Auto renewal ring${n ? ` ${fmtDist(d)} away` : ''} (on the map), or Pause → Rebuild my auto`);
+      note('info', 'Free repair nearby', `Drive through the green Auto renewal ring${n ? ` ${fmtDist(d)} away` : ''} (on the map)`);
     }
   }
   for (const r of renewals) {
@@ -524,12 +525,6 @@ function updateRenewals(dt) {
     if (dmgParts() > 0.02 || D.petrol < 50) renewAuto('ring');
   }
 }
-let rebuildT = 0;
-$('ps-rebuild').addEventListener('click', () => {
-  if (performance.now() < rebuildT) { note('warn', 'Rebuilt a moment ago', 'Try again in a minute, or drive through a green renewal ring'); return; }
-  rebuildT = performance.now() + 60000;
-  setPaused(false); renewAuto('menu');
-});
 $('sv-reset').addEventListener('click', (e) => {
   if (e.target.dataset.sure !== '1') { e.target.dataset.sure = '1'; e.target.textContent = 'Tap again to start over'; setTimeout(() => { e.target.dataset.sure = ''; e.target.textContent = 'Start over'; }, 3000); return; }
   const keep = { name: D.name, stand: D.stand, auto: D.auto, settings: D.settings, seen: D.seen };
@@ -560,7 +555,7 @@ function updateWaypoint(dt) {
   $('wp-text').textContent = `${fmtDist(waypoint.route?.len ?? d)} · ${p.name || KIND_NAME[p.kind]}`;
 }
 
-// ---------- stuck? hold R (or Unstick in the menu): back on the nearest road, facing along it ----------
+// ---------- stuck? hold R (or the code "unstick"): back on the nearest road, facing along it ----------
 let unstickT = 0;
 function unstick() {
   if (help.active) return;
@@ -580,7 +575,6 @@ function unstick() {
   alert('Back on the road');
   stats.track('ow', { k: 'unstick' });
 }
-$('ps-unstick').addEventListener('click', () => { setPaused(false); unstick(); });
 function readInput() {
   const k = TOUCH ? { up: input.up || touch.up, down: input.down || touch.down, left: input.left || touch.left, right: input.right || touch.right, brake: input.brake || touch.brake } : { ...input };
   const gp = navigator.getGamepads?.()[0];

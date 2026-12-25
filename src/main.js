@@ -1635,6 +1635,7 @@ function cheat(code, how) {
     for (const k in car.damage) car.damage[k] = 0;
     hud.toast('info', 'Aspirine', 'Good as new · no damage');
   }
+  if (code === 'unstick') { if (how === 'keys') camMode = (camMode + 2) % 3; if (paused) setPaused(false); unstick(); }   // its C changed the camera on the way: put it back
   if (code === 'leavemealone') {
     police.leaveAlone(90);
     hud.toast('police', 'Leave me alone', 'The police lose interest · 90 seconds');
