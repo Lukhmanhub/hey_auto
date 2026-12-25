@@ -1,5 +1,7 @@
-// Towing between drivers on an auto stand. When your auto stops, the drivers on your stand are asked first;
-// if nobody takes it within ASK seconds, a town driver comes instead (help.js), so no one waits for ever.
+// Towing between real drivers (a friends' stand in Standard, the shared city in Open World). Only players
+// tow: there is no town driver to do it. A stopped auto's request goes to every driver in the room and stays
+// open until one accepts; a driver who rejects it isn't asked again. The stopped driver can give up waiting
+// at any time and have a mechanic patch the auto where it stands (the mode does that, not this file).
 //
 // It rides on the position updates the stand already sends 8 times a second (no server change):
 //   stuck driver:  hq (pump | workshop), hx, hz, hn: where they need to go, while asking or being towed
@@ -8,7 +10,6 @@
 // driver's tow does), and everyone else sees it through the normal position updates.
 import * as THREE from 'three';
 
-export const ASK = 20;          // seconds the stand gets before a town driver is called
 const ROPE = 5.5, TIE = 9, ARRIVE = 14, TOP = 7;   // TOP: the helper keeps it under ~25 km/h with an auto on the rope
 const payFor = (m) => 50 + Math.round((m / 1000) * 15);
 
@@ -18,7 +19,7 @@ export class StandTow {
     Object.assign(this, { scene, mp, player, help, range });
     this.ask = null;            // I'm stuck: { kind, place, t, helper, tied, trail, gone }
     this.give = null;           // I'm helping: { id, name, tied, dist, place, lost }
-    this.declined = new Set();
+    this.declined = new Set();   // requests I rejected: not offered again while that driver keeps asking
     this.events = [];
     const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
     this.rope = new THREE.Line(g, new THREE.LineBasicMaterial({ color: '#d9c07a' }));
@@ -39,15 +40,17 @@ export class StandTow {
   }
 
   // ---------- the stuck side ----------
-  // returns false when there's no one on the stand to ask: the caller calls a town driver straight away
+  // returns false when there is no room to ask in (playing alone, offline) or no road to a pump or workshop
   request(kind) {
-    if (!this.mp.active || !this.near().length) return false;
+    if (!this.mp.active) return false;
     const n = this.help.nearest(kind);
     if (!n) return false;
-    this.ask = { kind, place: n.place, t: ASK, helper: null, tied: false, trail: [], gone: 0 };
+    this.ask = { kind, place: n.place, t: 0, helper: null, tied: false, trail: [], gone: 0 };
     return true;
   }
-  // stop waiting and let a town driver come now
+  // how many drivers can see the request right now
+  get asked() { return this.near().length; }
+  // stop asking (the mode then sends the mechanic)
   giveUp() { const a = this.ask; this.ask = null; this.rope.visible = false; return a?.kind; }
   helperFor() { for (const r of this.others()) if (r.s.tw === this.mp.me.id) return r; return null; }
 
@@ -55,13 +58,13 @@ export class StandTow {
     const a = this.ask, pl = this.player;
     const r = a.helper ? this.mp.remotes.get(a.helper) : this.helperFor();
     if (!a.helper) {
-      if (r) { a.helper = r.id; this.events.push({ type: 'coming', name: this.name(r.id) }); return; }
-      if ((a.t -= dt) <= 0) { this.ask = null; this.events.push({ type: 'nobody', kind: a.kind }); }
+      a.t += dt;   // how long the request has been open
+      if (r) { a.helper = r.id; this.events.push({ type: 'coming', name: this.name(r.id) }); }
       return;
     }
-    // the helper went quiet, left, or let go of the rope: a town driver takes over
+    // the helper went quiet, left, or let go of the rope: the request is open to everyone again
     if (!r || !this.mp.fresh(r) || r.s.tw !== this.mp.me.id) {
-      if ((a.gone += dt) > 3) { this.ask = null; this.rope.visible = false; this.events.push({ type: 'left', name: this.name(a.helper), kind: a.kind }); }
+      if ((a.gone += dt) > 3) { const name = this.name(a.helper); Object.assign(a, { helper: null, tied: false, trail: [], gone: 0 }); this.rope.visible = false; this.player.speed = 0; this.events.push({ type: 'left', name, kind: a.kind }); }
       return;
     }
     a.gone = 0;
@@ -98,12 +101,13 @@ export class StandTow {
   // drivers on the stand whose auto has stopped and who nobody has gone for yet
   offers() {
     const taken = new Set(this.others().map((r) => r.s.tw).filter(Boolean));
+    for (const id of this.declined) if (!this.mp.remotes.get(id)?.s.hq) this.declined.delete(id);   // they got help: a new breakdown is a new request
     return this.near().filter((r) => r.s.hq && !taken.has(r.id) && !this.declined.has(r.id))
       .map((r) => ({ id: r.id, name: this.name(r.id), kind: r.s.hq, place: r.s.hn || (r.s.hq === 'pump' ? 'a petrol pump' : 'a workshop'), dist: this.mp.distTo(r.id) }))
       .sort((a, b) => a.dist - b.dist);
   }
   accept(id) { this.give = { id, name: this.name(id), tied: false, dist: 0, place: null, lost: 0 }; this.declined.delete(id); }
-  decline(id) { this.declined.add(id); setTimeout(() => this.declined.delete(id), 60000); }
+  decline(id) { this.declined.add(id); }
   drop() { this.give = null; this.rope.visible = false; }
 
   updateGive(dt) {

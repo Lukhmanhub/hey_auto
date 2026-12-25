@@ -71,12 +71,12 @@ export function initLobby({ mp, track, onShift, startEnv }) {
 
   // voice: ask for the microphone here, from a real tap, before the shift starts
   const voice = $('lb-voice'), vt = $('lb-vt'), vd = $('lb-vd'), vbtn = $('lb-vbtn');
-  const talkKey = TOUCH ? 'TALK' : 'V';
+  const talkKey = TOUCH ? 'MIC' : 'V';
   const setVoice = (st, reason) => {
     voice.dataset.st = st;
     mp.micOk = st === 'on';
     render();
-    if (st === 'on') { vt.textContent = 'Voice is on'; vd.textContent = `Hold ${talkKey} near a friend to talk.`; }
+    if (st === 'on') { vt.textContent = 'Voice is on'; vd.textContent = `Friends near you hear you when you speak. ${talkKey} turns it off and on.`; }
     else if (st === 'off') { vt.textContent = 'Microphone blocked'; vd.textContent = micHelp(reason); vbtn.textContent = 'Try again'; }
     else { vt.textContent = 'Talk to your friends'; vd.textContent = 'Your phone will ask to use the microphone. Tap Allow.'; vbtn.textContent = 'Allow microphone'; }
   };
@@ -144,7 +144,7 @@ export function initLobby({ mp, track, onShift, startEnv }) {
       list.appendChild(li);
     }
     if (arrived) mp.chirp(true, 0.06);
-    const n = mp.roster.length, voice = mp.micOk ? `Hold ${talkKey} to talk to drivers within ${HEAR} m.` : '';
+    const n = mp.roster.length, voice = mp.micOk ? `Voice reaches drivers within ${HEAR} m · ${talkKey} turns it off.` : '';
     if (mp.host) {
       go.hidden = false;
       go.textContent = n > 1 ? `Start shift together · ${n} drivers` : 'Start shift alone (friends can join later)';

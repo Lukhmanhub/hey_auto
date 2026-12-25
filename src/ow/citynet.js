@@ -25,9 +25,9 @@ export class CityNet {
     this.remotes = new Map();    // id → the auto we draw for them
     this.sendT = 0;
     this._v = new THREE.Vector3();
-    // voice (push to talk), the same as a Standard stand: see the methods borrowed from Multiplayer below
+    // voice (a switch), the same as a Standard stand: see the methods borrowed from Multiplayer below
     this.handlers = {}; this.voices = new Map();
-    this.mic = null; this.talkHeld = false; this.talking = false;
+    this.mic = null; this.talkHeld = false; this.talking = false; this.speaking = false;
     this.tags = document.createElement('div'); this.tags.id = 'city-tags';
     Object.assign(this.tags.style, { position: 'fixed', inset: '0', overflow: 'hidden', pointerEvents: 'none', zIndex: '4' });
     document.body.appendChild(this.tags);
@@ -192,7 +192,7 @@ export class CityNet {
     if (!this.online) return null;
     if ((this.sendT -= dt) <= 0) {
       this.sendT = 1 / RATE;
-      this.raw({ t: 's', x: player.pos.x, z: player.pos.z, h: player.heading, v: player.speed, p: riding ? 1 : 0, k: this.talking ? 1 : 0, ...tow });
+      this.raw({ t: 's', x: player.pos.x, z: player.pos.z, h: player.heading, v: player.speed, p: riding ? 1 : 0, k: this.speaking ? 1 : 0, ...tow });
     }
     const now = performance.now(), [W, H] = viewSize();
     let bump = null;
@@ -246,6 +246,7 @@ export class CityNet {
   }
 }
 
-// push to talk, the mic, the radio chirps and playing voices back: exactly Standard's (multiplayer.js)
-for (const k of ['audio', 'chirp', 'talk', 'askMic', 'openMic', 'closeMic', 'capture', 'hear']) CityNet.prototype[k] = Multiplayer.prototype[k];
+// the voice switch, the mic, the radio chirps and playing voices back: exactly Standard's (multiplayer.js)
+Object.defineProperty(CityNet.prototype, 'voicePref', Object.getOwnPropertyDescriptor(Multiplayer.prototype, 'voicePref'));
+for (const k of ['audio', 'chirp', 'talk', 'toggleVoice', 'askMic', 'openMic', 'closeMic', 'capture', 'hear']) CityNet.prototype[k] = Multiplayer.prototype[k];
 const toB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); };

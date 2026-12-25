@@ -28,7 +28,7 @@ import { initLobby } from './lobby.js';
 import { Care, PARTS, TUNE } from './ow/care.js';
 import { Help } from './ow/help.js';
 import { TownServices, townRoads } from './services.js';
-import { StandTow, ASK } from './tow.js';
+import { StandTow } from './tow.js';
 import { Crowd, streetShare, trafficShare } from './crowd.js';
 import { RoadBlocks } from './roadblocks.js';
 import { viewSize } from './view.js';
@@ -356,7 +356,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') document.getElementById('sh-buy').click();
   if (e.code === 'KeyG' && !document.getElementById('towoffer').hidden) document.getElementById(standTow.give ? 'to-stop' : 'to-yes').click();
   if (e.code === 'KeyT') skipHour();
-  if (mp.active && e.code === 'KeyV') mp.talk(true);
+  if (mp.active && e.code === 'KeyV' && !e.repeat) mp.toggleVoice();
   if (mp.active && (e.code === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); openChat(true); }
   if (e.code === 'KeyM') townMap(true);
   if (e.code === 'Slash' || e.code === 'F1') { e.preventDefault(); showHelp(document.getElementById('help').hidden); }
@@ -371,10 +371,9 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'KeyQ') qKey.up();
   if (KEYS[e.code]) input[KEYS[e.code]] = false;
   if (e.code === 'KeyH') actions.horn(false);
-  if (e.code === 'KeyV') mp.talk(false);
   if (e.code === 'KeyR') unstickT = 0;
 });
-window.addEventListener('blur', () => { for (const k in input) input[k] = false; releaseTouch(); sound.horn(false); if (mp.talkHeld) mp.talk(false); });
+window.addEventListener('blur', () => { for (const k in input) input[k] = false; releaseTouch(); sound.horn(false); });
 initTouch(actions);
 window.addEventListener('gamepadconnected', (e) => { padIndex = e.gamepad.index; if (running) hud.toast('info', 'Controller connected', 'RT drive · LT brake · A hand brake · B horn · X radio · Y camera'); });
 
@@ -660,16 +659,17 @@ function drawHelp() {
   const el = $c('helpcard');
   const fixHere = shopAt && (car.petrol <= 0 ? shopAt.kind === 'pump' : shopAt.kind === 'workshop');
   const a = standTow.ask;
-  const show = help.active || !!a || (care.stuck && Math.abs(player.speed) < 0.6 && !fixHere);
+  const show = !!a || (care.stuck && Math.abs(player.speed) < 0.6 && !fixHere);
   el.hidden = !show;
   if (!show) return;
   const acts = $c('hp-acts');
-  $c('hp-now').parentElement.hidden = !(a && !a.helper);
+  $c('hp-now').parentElement.hidden = !!a?.helper;   // the mechanic is there whenever no driver is on the way
   if (a) {
     acts.hidden = true;
     if (!a.helper) {
-      $c('hp-title').textContent = 'Asking the drivers on your stand…';
-      $c('hp-text').textContent = `To tow you to ${a.place.name}. If nobody comes, a town driver will in ${Math.ceil(a.t)} s.`;
+      const n = standTow.asked;
+      $c('hp-title').textContent = 'Waiting for a driver to accept…';
+      $c('hp-text').textContent = `${n ? `${n} driver${n > 1 ? 's' : ''} on your stand can see your request` : 'Nobody else is on the stand right now · the request stays open for whoever comes'} · tow to ${a.place.name}. Only real drivers tow.`;
     } else if (!a.tied) {
       $c('hp-title').textContent = `${standTow.name(a.helper)} is coming to tow you`;
       $c('hp-text').textContent = `${Math.round((a.dist ?? 0) / 10) * 10} m away · to ${a.place.name}`;
@@ -679,46 +679,35 @@ function drawHelp() {
     }
     return;
   }
-  if (help.state === 'coming') {
-    $c('hp-title').textContent = `${help.name} is coming with a rope`;
-    $c('hp-text').textContent = `${Math.round(help.distance / 10) * 10} m away · towing to ${help.target.place.name} · free for you`;
-    acts.hidden = true;
-  } else if (help.state === 'towing') {
-    $c('hp-title').textContent = `${help.name} is towing you`;
-    $c('hp-text').textContent = `To ${help.target.place.name} · ${Math.round(Math.max(0, help.path?.len - help.s) / 10) * 10} m to go`;
-    acts.hidden = true;
-  } else {
-    const why = car.petrol <= 0 ? 'Out of petrol.' : care.broken ? 'Too many hits: the auto has broken down.' : car.damage.engine >= 1 ? 'The engine has given up.' : 'A tyre is gone.';
-    $c('hp-title').textContent = 'Auto stopped';
-    $c('hp-text').textContent = `${why} Call another driver to tow you. It’s free: the town pays the helper.`;
-    acts.hidden = false;
-    const pumpFirst = car.petrol <= 0;
-    const [pb, wb] = [acts.querySelector('[data-help="pump"]'), acts.querySelector('[data-help="workshop"]')];
-    pb.className = pumpFirst ? 'primary' : 'ghost'; wb.className = pumpFirst ? 'ghost' : 'primary';
-    if ((acts.firstElementChild === pb) !== pumpFirst) acts.prepend(pumpFirst ? pb : wb);
-  }
+  const why = car.petrol <= 0 ? 'Out of petrol.' : care.broken ? 'Too many hits: the auto has broken down.' : car.damage.engine >= 1 ? 'The engine has given up.' : 'A tyre is gone.';
+  $c('hp-title').textContent = care.broken ? 'Auto broken down' : 'Auto stopped';
+  const online = mp.active;
+  $c('hp-text').textContent = online ? `${why} Ask the drivers on your stand for a tow (only real drivers tow, and the town pays them), or have a mechanic patch it here.` : `${why} You’re driving alone, so there’s no one to tow you: a mechanic can patch it here so you can drive to a workshop.`;
+  acts.hidden = !online;
+  const pumpFirst = car.petrol <= 0;
+  const [pb, wb] = [acts.querySelector('[data-help="pump"]'), acts.querySelector('[data-help="workshop"]')];
+  pb.className = pumpFirst ? 'primary' : 'ghost'; wb.className = pumpFirst ? 'ghost' : 'primary';
+  if ((acts.firstElementChild === pb) !== pumpFirst) acts.prepend(pumpFirst ? pb : wb);
 }
-function callTownDriver(kind) {
-  if (help.call(kind)) { stats.track('tow', { k: 'called', to: kind }); return; }
+// no tow to be had (driving alone, or tired of waiting): a mechanic comes on a scooter and patches the auto
+// where it stands, enough to drive it to a workshop or a pump yourself. Nobody but a real driver tows.
+function mechanic() {
   const o = care.roadsidePatch(money);
   hud.toast('cash', 'A mechanic came by on his scooter', o.price ? `Patched up so it drives · ₹${o.price}` : 'Patched up so it drives · pay him when you can');
+  stats.track('tow', { k: 'mechanic' });
 }
-$c('hp-now').addEventListener('click', () => { const k = standTow.giveUp(); if (k) callTownDriver(k); });
+$c('hp-now').addEventListener('click', () => { standTow.giveUp(); mechanic(); });
 document.querySelectorAll('[data-help]').forEach((b) => b.addEventListener('click', () => {
-  if (help.active || standTow.ask || !running || paused) return;
-  // on a stand, your friends get asked first
+  if (standTow.ask || !running || paused) return;
+  // the drivers on your stand get the request; it stays open until one of them accepts
   if (standTow.request(b.dataset.help)) { stats.track('tow', { k: 'asked' }); return; }
-  if (help.call(b.dataset.help)) { stats.track('tow', { k: 'called', to: b.dataset.help }); return; }
-  // no one can reach you by road: a mechanic comes on a scooter and patches it where it stands
-  const o = care.roadsidePatch(money);
-  hud.toast('cash', 'A mechanic came by on his scooter', o.price ? `Patched up so it drives · ₹${o.price}` : 'Patched up so it drives · pay him when you can');
+  mechanic();
 }));
 
 // towing between friends on a stand: the stuck side and the helper side
 function towEvents() {
   for (const e of standTow.events.splice(0)) {
-    if (e.type === 'nobody') { hud.toast('info', 'Nobody on the stand could come', 'A town driver is on the way'); callTownDriver(e.kind); }
-    if (e.type === 'left') { hud.toast('warn', `${e.name} had to go`, 'A town driver is coming instead'); callTownDriver(e.kind); }
+    if (e.type === 'left') hud.toast('warn', `${e.name} had to go`, 'Your request is open to the other drivers again');
     if (e.type === 'coming') { hud.toast('info', `${e.name} is coming to tow you`, 'Stay where you are'); stats.track('tow', { k: 'friend-coming' }); }
     if (e.type === 'tied') {
       hud.toast('info', 'Rope tied', `${e.name} is towing you to ${e.place.name}`);
@@ -752,7 +741,7 @@ function drawTowOffer() {
 }
 $c('to-yes').addEventListener('click', () => { const id = $c('towoffer').dataset.id; if (id && !standTow.give) { standTow.accept(id); stats.track('tow', { k: 'friend-accept' }); } });
 $c('to-no').addEventListener('click', () => { const id = $c('towoffer').dataset.id; if (id) standTow.decline(id); });
-$c('to-stop').addEventListener('click', () => { const g = standTow.give; if (g) { standTow.drop(); hud.toast('info', `You let go of ${g.name}’s rope`, 'A town driver will take over'); } });
+$c('to-stop').addEventListener('click', () => { const g = standTow.give; if (g) { standTow.drop(); hud.toast('info', `You let go of ${g.name}’s rope`, 'Their request goes back to the other drivers'); } });
 // the helper's pins: the friend while you drive to them, the pump or workshop once they're on the rope
 function towPins() {
   const g = standTow.give, r = g && mp.remotes.get(g.id);
@@ -946,7 +935,9 @@ function startShift(env = {}) {
   if (mp.active) {
     document.documentElement.classList.add('mp');
     player.pos.z += SLOTS[Math.max(0, mp.roster.findIndex((m) => m.id === mp.me.id)) % SLOTS.length];
-    hud.toast('info', `Auto stand ${mp.code}`, TOUCH ? 'Hold TALK to speak to drivers near you' : 'Hold V to talk · Enter to chat with drivers near you');
+    hud.toast('info', `Auto stand ${mp.code}`, TOUCH ? 'Tap MIC to turn voice on or off' : 'V turns voice on or off · Enter to chat with drivers near you');
+    // voice starts on if the mic was allowed at the stand, unless you switched it off last time
+    if (mp.micOk && mp.voicePref !== '0') mp.talk(true);
   }
   stats.started(settings);
   live.refresh();
@@ -1009,7 +1000,7 @@ function showMicHelp(reason) {
 document.getElementById('mic-x').addEventListener('click', () => { micHelpEl.hidden = true; });
 document.getElementById('mic-try').addEventListener('click', async () => {
   const r = await mp.askMic();
-  if (r.ok) { micHelpEl.hidden = true; hud.toast('info', 'Microphone on', TOUCH ? 'Hold TALK to speak' : 'Hold V to speak'); }
+  if (r.ok) { micHelpEl.hidden = true; mp.talk(true); }
   else document.getElementById('mic-help-t').textContent = micHelp(r.reason);
 });
 mp.on('chat', (m, text, dist) => {
@@ -1042,12 +1033,14 @@ chatIn.addEventListener('keydown', (e) => {
 });
 document.getElementById('chat-send').addEventListener('click', sendChat);
 chatIn.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== chatIn) chatBox.hidden = true; }, 150));
-// phones: hold TALK, tap 💬
+// phones: tap MIC for voice on / off, tap 💬
 {
   const talkBtn = document.querySelector('[data-mp="talk"]');
-  const up = () => { talkBtn.classList.remove('on'); mp.talk(false); };
-  talkBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); talkBtn.classList.add('on'); navigator.vibrate?.(10); mp.talk(true); });
-  talkBtn.addEventListener('pointerup', up); talkBtn.addEventListener('pointercancel', up); talkBtn.addEventListener('pointerleave', up);
+  talkBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); navigator.vibrate?.(10); mp.toggleVoice(); });
+  mp.on('talk', (on) => {
+    talkBtn.classList.toggle('on', on);
+    if (mp.started) hud.toast('info', on ? 'Voice on' : 'Voice off', on ? `Drivers near you hear you when you speak · ${TOUCH ? 'tap MIC' : 'V'} to turn it off` : `Nobody can hear you · ${TOUCH ? 'tap MIC' : 'V'} to turn it back on`);
+  });
   document.querySelector('[data-mp="chat"]').addEventListener('pointerdown', (e) => { e.preventDefault(); openChat(chatBox.hidden); });
 }
 // ---------- the stand in the pause menu: who's in, invite more, leave ----------
@@ -1091,6 +1084,7 @@ document.getElementById('ps-invite').addEventListener('click', async (e) => {
 });
 mp.on('roster', () => { if (paused && mp.active) syncPauseStand(true); });
 mp.on('talk', () => drawStand());
+mp.on('speak', () => drawStand());
 // friends' earnings, best first
 const standEl = document.getElementById('stand'), standList = document.getElementById('stand-list'), standHint = document.getElementById('stand-hint');
 let standT = 0;
@@ -1099,7 +1093,7 @@ function drawStand() {
   if (standEl.hidden) return;
   const rows = mp.roster.map((m) => {
     const me = m.id === mp.me.id, r = mp.remotes.get(m.id);
-    return { m, me, net: me ? missions.cash : r?.s.n ?? -missions.rent, rides: me ? missions.trips : r?.s.r ?? 0, talk: me ? mp.talking : !!r?.s.k };
+    return { m, me, net: me ? missions.cash : r?.s.n ?? -missions.rent, rides: me ? missions.trips : r?.s.r ?? 0, talk: me ? mp.speaking : !!r?.s.k };
   }).sort((a, b) => b.net - a.net);
   standList.textContent = '';
   for (const r of rows) {
@@ -1114,8 +1108,8 @@ function drawStand() {
   }
   const near = mp.nearby().length;
   standHint.className = `stand-hint${mp.talking ? ' on' : ''}`;
-  standHint.textContent = mp.talking ? (near ? `On air · ${near} driver${near > 1 ? 's' : ''} can hear you` : 'On air · nobody close enough to hear')
-    : mp.roster.length < 2 ? `Code ${mp.code} · waiting for friends` : `Hold V to talk · Enter to chat · ${near} nearby`;
+  standHint.textContent = mp.talking ? (near ? `Voice on · ${near} driver${near > 1 ? 's' : ''} can hear you · V turns it off` : 'Voice on · nobody close enough to hear')
+    : mp.roster.length < 2 ? `Code ${mp.code} · waiting for friends` : `Voice off · V turns it on · Enter to chat · ${near} nearby`;
 }
 let envT = 0;
 // the moment a friend is in earshot, say so, and how to talk to them
@@ -1123,12 +1117,13 @@ const nearEl = document.getElementById('near-hint');
 let nearKey = '';
 function nearHint() {
   const n = mp.nearest(), inRange = n && n.d < HEAR;
-  const talkKey = TOUCH ? 'hold TALK' : 'hold V';
+  const talkKey = TOUCH ? 'tap MIC' : 'press V';
   let key = '', html = '';
   if (mp.talking) {
     const near = mp.nearby();
     key = `on${near.length}`;
-    html = near.length ? `<i class="on"></i><b>On air</b> · ${near.map((r) => esc(mp.member(r.id)?.name ?? '')).join(', ')} can hear you` : '<i class="on"></i><b>On air</b> · nobody close enough to hear';
+    html = near.length ? `<i class="on"></i><b>Voice on</b> · ${near.map((r) => esc(mp.member(r.id)?.name ?? '')).join(', ')} can hear you` : '';
+    if (!near.length) key = '';
   } else if (inRange) {
     key = `near${n.r.id}`;
     html = `<i style="background:${n.m?.color}"></i><b>${esc(n.m?.name ?? 'A friend')}</b> is nearby · ${talkKey} to talk`;

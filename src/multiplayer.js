@@ -1,6 +1,6 @@
 // Auto stands: up to five drivers share one Kochi day. The first driver hosts it and keeps the day (day
 // type, clock, rain); everyone sees the same town at the same hour, finds their own fares, sees each other
-// on the road and the map, and holds a key to talk to the drivers close by (walkie-talkie style).
+// on the road and the map, and switches voice on to talk to the drivers close by.
 //
 // Every driver keeps one WebSocket to the stand's room on Cloudflare (stand-server/, a Durable Object).
 // No peer-to-peer: it works on any network, the stand stays open while the host switches apps to share
@@ -86,7 +86,7 @@ export class Multiplayer {
     this.remotes = new Map();         // id → the other drivers' autos
     this.handlers = {};
     this.sendT = 0;
-    this.mic = null; this.talkHeld = false; this.talking = false;
+    this.mic = null; this.talkHeld = false; this.talking = false; this.speaking = false;
     this.voices = new Map();          // id → playback chain for their voice
     this.tags = document.getElementById('mp-tags');
     this._v = new THREE.Vector3();
@@ -228,7 +228,7 @@ export class Multiplayer {
     const was = this.active;
     this.active = false; this.started = false;
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
-    this.talking = false; this.talkHeld = false;
+    this.talking = false; this.talkHeld = false; this.speaking = false;
     clearTimeout(this.micOffT);
     this.closeMic();
     this.roster = [];
@@ -300,7 +300,7 @@ export class Multiplayer {
     if (this.sendT <= 0 && this.started) {
       this.sendT = 1 / 8;
       const r2 = (v) => Math.round(v * 100) / 100;
-      this.send({ t: 's', x: r2(player.pos.x), z: r2(player.pos.z), h: r2(player.heading), v: r2(player.speed), p: stats.riding ? 1 : 0, n: stats.net, r: stats.rides, k: this.talking ? 1 : 0, ...stats.tow });
+      this.send({ t: 's', x: r2(player.pos.x), z: r2(player.pos.z), h: r2(player.heading), v: r2(player.speed), p: stats.riding ? 1 : 0, n: stats.net, r: stats.rides, k: this.speaking ? 1 : 0, ...stats.tow });
     }
     const now = performance.now();
     let bump = null;
@@ -353,7 +353,7 @@ export class Multiplayer {
     return bump;
   }
 
-  // ---------- push-to-talk ----------
+  // ---------- voice ----------
   audio() {
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -375,13 +375,17 @@ export class Multiplayer {
     o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.12);
   }
 
-  // Holding talk opens the mic and a capture context made *after* it (iOS records silence from a context
-  // that existed before the mic), and closes both a moment after release, so iPhones go back to playing
-  // game audio and voices on the loudspeaker instead of the quiet earpiece.
+  // Voice is a switch: on opens the mic and a capture context made *after* it (iOS records silence from a
+  // context that existed before the mic) and leaves them open; off closes both a moment later, so iPhones
+  // go back to playing game audio on the loudspeaker. While it is on, a gate (see capture) sends sound only
+  // when you actually speak. talkHeld = the switch, talking = the mic is live, speaking = going out now.
+  toggleVoice() { return this.talk(!this.talkHeld); }
+  get voicePref() { try { return localStorage.getItem('heyauto-voice'); } catch { return null; } }
   async talk(on) {
     if (on === this.talkHeld) return;
-    this.talkHeld = on;
+    this.talkHeld = on && this.active;
     if (!this.active) return;
+    try { localStorage.setItem('heyauto-voice', on ? '1' : '0'); } catch { /* private mode */ }
     this.audio();
     clearTimeout(this.micOffT);
     if (on && !this.mic) {
@@ -389,21 +393,21 @@ export class Multiplayer {
       const ok = await this.micOpening;
       this.micOpening = null;
       if (!ok) { this.talkHeld = false; return; }
-      // let go while the browser was asking: don't leave the mic open
+      // switched off while the browser was asking: don't leave the mic open
       if (!this.talkHeld) { this.micOffT = setTimeout(() => this.closeMic(), 2500); return; }
     }
     const was = this.talking;
     this.talking = !!this.mic && this.talkHeld;
     if (this.talking !== was) {
       this.chirp(this.talking, 0.05);
-      if (this.talking) { this.peak = 0; this.talkT0 = performance.now(); this.silentWarned = false; }
-      else { this.flush(true); this.micOffT = setTimeout(() => this.closeMic(), 2500); }
+      if (this.talking) { this.peak = 0; this.talkT0 = performance.now(); this.silentWarned = false; this.speakT = 0; this.floor = 0.01; this.pre = null; }
+      else { if (this.speaking) this.flush(true); this.fill = 0; this.speaking = false; this.micOffT = setTimeout(() => this.closeMic(), 2500); }
     }
     this.emit('talk', this.talking);
   }
 
   // ask for the mic now, from a tap (shows the browser's Allow question), then let it go straight away so
-  // phones keep playing on the loudspeaker; holding TALK later opens it without asking again
+  // phones keep playing on the loudspeaker; switching voice on later opens it without asking again
   async askMic() {
     if (this.mic) return { ok: true };
     try {
@@ -456,14 +460,28 @@ export class Multiplayer {
     for (let i = 0; i < input.length; i += 4) pk = Math.max(pk, Math.abs(input[i]));
     this.peak = Math.max(this.peak * 0.9, pk);
     this.level = pk;
-    if (!this.silentWarned && performance.now() - this.talkT0 > 2500 && this.peak < 0.003) { this.silentWarned = true; this.emit('mic', 'silent'); }
+    const now = performance.now();
+    if (!this.silentWarned && now - this.talkT0 > 8000 && this.peak < 0.0004) { this.silentWarned = true; this.emit('mic', 'silent'); }   // a quiet room is not a dead mic
+    // the gate: an open mic goes out only while there is a voice in it (well above the room's own noise),
+    // and for a moment after, so words aren't chopped; nothing is sent from a hidden tab
+    this.floor += (pk - this.floor) * (pk < this.floor ? 0.2 : 0.002);
+    if (pk > Math.min(0.12, Math.max(0.025, this.floor * 2.5)) && !document.hidden) this.speakT = now + 700;
+    const open = now < this.speakT;
+    if (open !== this.speaking) {
+      this.speaking = open;
+      if (!open) this.flush(true);
+      this.emit('speak', open);
+    }
     const step = sr / RATE;
     // downsample by averaging each output sample's slice of input
     for (; this.phase < input.length; this.phase += step) {
       const a = Math.floor(this.phase), b = Math.min(input.length, Math.floor(this.phase + step));
       let s = 0; for (let i = a; i < b; i++) s += input[i];
       this.buf[this.fill++] = mulaw(s / Math.max(1, b - a));
-      if (this.fill === CHUNK) this.flush(false);
+      if (this.fill < CHUNK) continue;
+      if (!open) { this.pre = this.buf; this.buf = new Uint8Array(CHUNK); this.fill = 0; continue; }   // kept as the lead-in to the next word
+      if (this.pre) { const cur = this.buf; this.buf = this.pre; this.pre = null; this.flush(false); this.buf = cur; this.fill = CHUNK; }
+      this.flush(false);
     }
     this.phase -= input.length;
   }
@@ -495,8 +513,10 @@ export class Multiplayer {
     }
     const r = this.remotes.get(m.from);
     if (r) r.voiceUntil = performance.now() + 400;
-    if (!vo.live) { vo.live = true; this.chirp(true, 0.03); }
-    if (m.e) { vo.live = false; setTimeout(() => this.chirp(false, 0.03), Math.max(0, (vo.next - ctx.currentTime) * 1000)); }
+    // one soft chirp when somebody comes on after a quiet spell, not one per sentence
+    const now = performance.now();
+    if (now - (vo.heardT ?? -1e9) > 8000) this.chirp(true, 0.03);
+    vo.heardT = now;
     const bytes = fromB64(m.d || '');
     if (!bytes.length) return;
     const buf = ctx.createBuffer(1, bytes.length, RATE), ch = buf.getChannelData(0);

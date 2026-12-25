@@ -64,7 +64,7 @@
       <b id="hp-title">Auto stopped</b>
       <p id="hp-text"></p>
       <div class="hp-acts" id="hp-acts"><button class="primary" data-help="pump">Tow to a pump</button><button class="ghost" data-help="workshop">Tow to a workshop</button></div>
-      <div class="hp-acts" hidden><button class="ghost" id="hp-now">Don’t wait · call a town driver</button></div>
+      <div class="hp-acts" hidden><button class="ghost" id="hp-now">Mechanic · patch it here</button></div>
     </div>
     <!-- on a stand: a friend's auto has stopped -->
     <div class="tow-req" id="towoffer" hidden role="alertdialog" aria-live="assertive" aria-labelledby="to-title">
@@ -110,7 +110,7 @@
         <button class="t-btn" data-act="pause" aria-label="Pause and settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></button>
       </div>
       <div class="t-mp">
-        <button class="t-talk" data-mp="talk" aria-label="Hold to talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>TALK</span></button>
+        <button class="t-talk" data-mp="talk" aria-label="Voice on or off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>MIC</span></button>
         <button class="t-chat" data-mp="chat" aria-label="Chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
       </div>
       <div class="t-steer">
@@ -141,7 +141,7 @@
         <span><kbd>T</kbd></span><span>Skip ahead one hour</span>
         <span><kbd>Esc</kbd> <kbd>P</kbd></span><span>Pause & settings</span>
         <span><kbd>/</kbd></span><span>This help</span>
-        <span class="mp-only"><kbd>V</kbd> hold</span><span class="mp-only">Talk to drivers near you (stand)</span>
+        <span class="mp-only"><kbd>V</kbd></span><span class="mp-only">Voice on / off: drivers near you hear you (stand)</span>
         <span class="mp-only"><kbd>Enter</kbd></span><span class="mp-only">Chat with drivers near you (stand)</span>
       </div>
       <p class="tag small">Gamepad: left stick steer · RT drive · LT brake · A hand brake · B horn · X radio · Y camera</p>

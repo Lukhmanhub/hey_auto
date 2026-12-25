@@ -268,14 +268,18 @@ const cityNet = new CityNet(scene, {
   onJoin: (who) => { if (running) note('info', `${who.name} is driving in Kochi`, 'Their name is over their auto and on the map'); },
   onLeave: (who) => { if (running) note('info', `${who.name} left the city`, ''); },
 });
-const cityTow = new StandTow(scene, cityNet, player, help, { range: 500 });
+const cityTow = new StandTow(scene, cityNet, player, help);   // the whole city is asked
 const live = liveCount({ playing: () => running, count: () => cityNet.count, label: 'driving in Kochi', title: 'Find them on the map',
   onClick: () => { if (!running || paused) return; toggleMap(true); fmap.focus = 'drivers'; const o = cityNet.others[0]; if (o) fmap.centerOn((o.x + player.pos.x) / 2, (o.z + player.pos.z) / 2); drawLegend(); fmap.dirty = true; } });
-// voice: hold V (or TALK on a phone) to talk to the drivers around you, as on a Standard stand
+// voice: V (or the MIC button on a phone) switches it on and off; while it's on, the drivers around you
+// hear you whenever you speak, as on a Standard stand
+const VOICE_KEY = TOUCH ? 'Tap MIC' : 'Press V';
 cityNet.on('talk', (on) => {
-  if (!on) return;
+  document.querySelector('[data-ow-talk]').classList.toggle('on', on);
+  if (!running) return;
+  if (!on) { note('info', 'Voice off', `Nobody can hear you · ${VOICE_KEY.toLowerCase()} to turn it back on`); return; }
   const n = cityNet.hearers().length;
-  note('info', 'On air', n ? `${n} driver${n > 1 ? 's' : ''} near you can hear you` : 'Nobody close enough to hear · drive up to another auto');
+  note('info', 'Voice on', `${n ? `${n} driver${n > 1 ? 's' : ''} near you can hear you` : 'Drivers within about 60 m will hear you'} · ${VOICE_KEY.toLowerCase()} to turn it off`);
 });
 cityNet.on('mic', (st, who) => {
   if (st === 'denied') { setMic('blocked'); $('mic-help-t').textContent = micHelp(who); $('mic-help').hidden = false; }
@@ -313,15 +317,13 @@ chatIn.addEventListener('blur', () => setTimeout(() => { if (document.activeElem
 document.querySelector('[data-ow-chat]').addEventListener('pointerdown', (e) => { e.preventDefault(); openChat(chatBox.hidden); });
 $('mic-try').addEventListener('click', async () => {
   const r = await cityNet.askMic();
-  if (r.ok) { setMic('on'); $('mic-help').hidden = true; note('info', 'Microphone on', TOUCH ? 'Hold TALK to speak' : 'Hold V to speak'); }
+  if (r.ok) { setMic('on'); $('mic-help').hidden = true; cityNet.talk(true); }
   else $('mic-help-t').textContent = micHelp(r.reason);
 });
 {
   const b = document.querySelector('[data-ow-talk]');
-  const up = () => { b.classList.remove('on'); cityNet.talk(false); };
-  b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.classList.add('on'); navigator.vibrate?.(10); cityNet.talk(true); });
-  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
-  // the TALK button shows once you're in the shared city
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); navigator.vibrate?.(10); cityNet.toggleVoice(); });
+  // the MIC button shows once you're in the shared city
   setInterval(() => document.documentElement.classList.toggle('mp', running && cityNet.online), 1000);
 }
 const actions = {
@@ -339,7 +341,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') { toggleMap(true); return; }
   if (e.code === 'KeyR') unstickT = performance.now();
   if (e.code === 'KeyH') horn(true);
-  if (e.code === 'KeyV') cityNet.talk(true);
+  if (e.code === 'KeyV') cityNet.toggleVoice();
   if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); openChat(true); }
   if (e.code === 'KeyC') actions.camera();
   if (e.code === 'KeyG' && !$('towoffer').hidden) $(cityTow.give ? 'to-stop' : 'to-yes').click();
@@ -351,8 +353,8 @@ window.addEventListener('keydown', (e) => {
   if ((e.code === 'Comma' || e.code === 'Period') && sound.radio) { e.code === 'Comma' ? sound.radio.prev() : sound.radio.next(); stationNote(sound.radio); }
 });
 const qKey = radioKey(() => sound.radio, (r) => stationNote(r));
-window.addEventListener('keyup', (e) => { if (e.code === 'KeyV') cityNet.talk(false); if (e.code === 'KeyQ') qKey.up(); if (KEYS[e.code]) input[KEYS[e.code]] = false; if (e.code === 'KeyH') horn(false); if (e.code === 'KeyR') unstickT = 0; });
-window.addEventListener('blur', () => { qKey.cancel(); if (cityNet.talkHeld) cityNet.talk(false); for (const k in input) input[k] = false; releaseTouch(); horn(false); });
+window.addEventListener('keyup', (e) => { if (e.code === 'KeyQ') qKey.up(); if (KEYS[e.code]) input[KEYS[e.code]] = false; if (e.code === 'KeyH') horn(false); if (e.code === 'KeyR') unstickT = 0; });
+window.addEventListener('blur', () => { qKey.cancel(); for (const k in input) input[k] = false; releaseTouch(); horn(false); });
 initTouch(actions);
 $('ow-map-big').addEventListener('click', () => toggleMap(true));
 
@@ -552,7 +554,7 @@ function updateWaypoint(dt) {
     p.x = o.x; p.z = o.z; wpBeam.position.set(o.x, 0, o.z);
   }
   const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z);
-  if (d < (p.kind === 'driver' ? 30 : 18)) { alert(p.kind === 'driver' ? `You're next to ${p.name} · hold ${TOUCH ? 'TALK' : 'V'} to talk` : `You're at ${p.name || KIND_NAME[p.kind]}`, 'cash'); clearWaypoint(); return; }
+  if (d < (p.kind === 'driver' ? 30 : 18)) { alert(p.kind === 'driver' ? `You're next to ${p.name} · ${cityNet.talking ? 'they can hear you' : `${VOICE_KEY.toLowerCase()} to talk`}` : `You're at ${p.name || KIND_NAME[p.kind]}`, 'cash'); clearWaypoint(); return; }
   if ((wpT -= dt) <= 0) { wpT = 2; waypoint.route = graph.route(player.pos.x, player.pos.z, p.x, p.z) ?? waypoint.route; }
   el.hidden = false;
   $('wp-text').textContent = `${fmtDist(waypoint.route?.len ?? d)} · ${p.name || KIND_NAME[p.kind]}`;
@@ -794,16 +796,17 @@ function drawHelp() {
   // a pump or workshop right here can fix it; anywhere else, offer the tow
   const fixHere = shopAt && (D.petrol <= 0 ? shopAt.kind === 'pump' : shopAt.kind === 'workshop');
   const a = cityTow.ask;
-  const show = help.active || !!a || (care.stuck && Math.abs(player.speed) < 0.6 && !fixHere);
+  const show = !!a || (care.stuck && Math.abs(player.speed) < 0.6 && !fixHere);
   el.hidden = !show;
   if (!show) return;
   const acts = $('hp-acts');
-  $('hp-now').parentElement.hidden = !(a && !a.helper);
+  $('hp-now').parentElement.hidden = !!a?.helper;   // the mechanic is there whenever no driver is on the way
   if (a) {
     acts.hidden = true;
     if (!a.helper) {
-      $('hp-title').textContent = 'Asking the drivers near you…';
-      $('hp-text').textContent = `They can accept or reject. To tow you to ${a.place.name}. If nobody takes it, a city driver comes in ${Math.ceil(a.t)} s.`;
+      const n = cityTow.asked;
+      $('hp-title').textContent = 'Waiting for a driver to accept…';
+      $('hp-text').textContent = `${n ? `${n} driver${n > 1 ? 's' : ''} in Kochi can see your request` : 'No other driver is in Kochi right now · the request stays open for whoever comes'} · tow to ${a.place.name}. Only real drivers tow.`;
     } else if (!a.tied) {
       $('hp-title').textContent = `${cityTow.name(a.helper)} is coming to tow you`;
       $('hp-text').textContent = `${Math.round((a.dist ?? 0) / 10) * 10} m away · to ${a.place.name}`;
@@ -813,48 +816,41 @@ function drawHelp() {
     }
     return;
   }
-  if (help.state === 'coming') {
-    $('hp-title').textContent = `${help.name} is coming with a rope`;
-    $('hp-text').textContent = `${Math.round(help.distance / 10) * 10} m away · towing to ${help.target.place.name} · free for you`;
-    acts.hidden = true;
-  } else if (help.state === 'towing') {
-    $('hp-title').textContent = `${help.name} is towing you`;
-    $('hp-text').textContent = `To ${help.target.place.name} · ${Math.round(Math.max(0, help.path?.len - help.s) / 10) * 10} m to go`;
-    acts.hidden = true;
-  } else {
+  {
     const why = D.petrol <= 0 ? 'Out of petrol.' : care.broken ? 'Too many hits: the auto has broken down.' : D.damage.engine >= 1 ? 'The engine has given up.' : 'A tyre is gone.';
     $('hp-title').textContent = care.broken ? 'Auto broken down' : 'Auto stopped';
-    $('hp-text').textContent = `${why} Call another driver to tow you. It’s free: the city pays the helper.`;
-    acts.hidden = false;
+    const online = cityNet.active;
+    $('hp-text').textContent = online ? `${why} Ask the other drivers in Kochi for a tow (only real drivers tow, and the city pays them), or have a mechanic patch it here.` : `${why} No other drivers to ask right now: a mechanic can patch it here so you can drive to a workshop.`;
+    acts.hidden = !online;
     const pumpFirst = D.petrol <= 0;
     const [pb, wb] = [acts.querySelector('[data-help="pump"]'), acts.querySelector('[data-help="workshop"]')];
     pb.className = pumpFirst ? 'primary' : 'ghost'; wb.className = pumpFirst ? 'ghost' : 'primary';
     if ((acts.firstElementChild === pb) !== pumpFirst) acts.prepend(pumpFirst ? pb : wb);
   }
 }
-function callCityDriver(kind) {
-  if (help.call(kind)) { stats.track('ow', { k: 'tow-called' }); stats.track('ow', { k: 'tow-ai' }); return; }
-  // no one can reach you by road: a mechanic comes on a scooter and patches it where it stands
+// no tow to be had (playing alone, or tired of waiting): a mechanic comes on a scooter and patches the auto
+// where it stands, enough to drive it to a workshop or a pump yourself. Nobody but a real driver tows.
+function mechanic() {
   const o = care.roadsidePatch(money);
   note('cash', 'A mechanic came by on his scooter', o.price ? `Patched up so it drives · ₹${o.price} in the book` : 'Patched up so it drives · pay him when you can');
+  stats.track('ow', { k: 'mechanic' });
   saveNow();
 }
 document.querySelectorAll('[data-help]').forEach((b) => b.addEventListener('click', () => {
-  if (help.active || cityTow.ask) return;
-  // the real drivers near you get the request first; if none takes it, a city driver comes
+  if (cityTow.ask) return;
+  // every real driver in the city gets the request; it stays open until one of them accepts
   if (cityTow.request(b.dataset.help)) { stats.track('ow', { k: 'tow-asked' }); return; }
-  callCityDriver(b.dataset.help);
+  mechanic();
 }));
-$('hp-now').addEventListener('click', () => { const k = cityTow.giveUp(); if (k) callCityDriver(k); });
+$('hp-now').addEventListener('click', () => { cityTow.giveUp(); mechanic(); });
 
 // ---------- towing between real drivers in the shared city (src/tow.js) ----------
-// Your auto stops: the drivers within 500 m see a red request and can accept or reject it. Whoever accepts
-// drives to you, ties the rope and pulls you to the workshop or pump; the city pays them. If everyone rejects
-// or nobody answers in 20 seconds, a city driver comes instead, so no one waits for ever.
+// Your auto stops: every real driver in the city sees a red request and can accept or reject it. Whoever
+// accepts drives to you, ties the rope and pulls you to the workshop or pump; the city pays them. No city
+// (NPC) driver ever tows: the request stays open until a player takes it, or you call the mechanic instead.
 function towEvents() {
   for (const e of cityTow.events.splice(0)) {
-    if (e.type === 'nobody') { note('info', 'No driver nearby took the request', 'A city driver is on the way'); callCityDriver(e.kind); }
-    if (e.type === 'left') { note('warn', `${e.name} had to go`, 'A city driver is coming instead'); callCityDriver(e.kind); }
+    if (e.type === 'left') note('warn', `${e.name} had to go`, 'Your request is open to the other drivers again');
     if (e.type === 'coming') { note('info', `${e.name} accepted your request`, 'Stay where you are · they are driving to you'); stats.track('ow', { k: 'tow-player-coming' }); }
     if (e.type === 'tied') { note('info', 'Rope tied', `${e.name} is towing you to ${e.place.name}`); rides.abandon({ night: false }); }
     if (e.type === 'arrived') { note('cash', `${e.name} got you to ${e.place.name}`, 'Ellam sheriyaakum! · the city pays the helper'); city.warm(player.pos, 200); saveNow(); stats.track('ow', { k: 'tow-player-done' }); }
@@ -896,7 +892,7 @@ $('to-yes').addEventListener('click', () => {
   stats.track('ow', { k: 'tow-player-accept' });
 });
 $('to-no').addEventListener('click', () => { const id = $('towoffer').dataset.id; if (id) { cityTow.decline(id); stats.track('ow', { k: 'tow-player-reject' }); } });
-$('to-stop').addEventListener('click', () => { const g = cityTow.give; if (g) { cityTow.drop(); clearWaypoint(); note('info', `You let go of ${g.name}’s rope`, 'A city driver will take over'); } });
+$('to-stop').addEventListener('click', () => { const g = cityTow.give; if (g) { cityTow.drop(); clearWaypoint(); note('info', `You let go of ${g.name}’s rope`, 'Their request goes back to the other drivers'); } });
 
 // ---------- minimap ----------
 const mm = $('minimap'), mx = mm.getContext('2d');
@@ -1081,12 +1077,17 @@ function setMic(st) {
   micState = st;
   const chip = $('ow-micchip');
   chip.hidden = cityNet.off || !running;   // no voice when playing offline (?solo)
-  const air = cityNet.talking;
-  chip.dataset.st = air ? 'air' : st;
-  // phones keep it short (the TALK button is right there); desktop says which key
-  $('ow-mictext').textContent = air ? 'On air' : TOUCH ? { on: 'Mic on', blocked: 'Mic blocked', off: 'Mic off' }[st] : st === 'on' ? 'Mic on · hold V' : st === 'blocked' ? 'Mic blocked · fix' : 'Mic off · turn on';
-  chip.title = st === 'on' ? 'Your microphone is ready. Drivers within about 60 m hear you while you hold the key.' : 'Turn on your microphone to talk to drivers near you';
+  const air = cityNet.talking, off = st === 'blocked' ? 'blocked' : 'off';
+  chip.dataset.st = air ? 'air' : off;
+  chip.classList.toggle('speak', air && cityNet.speaking);
+  chip.setAttribute('aria-pressed', air);
+  // phones keep it short (the MIC button is right there); desktop says which key
+  $('ow-mictext').textContent = air ? (TOUCH ? 'Voice on' : 'Voice on · V') : off === 'blocked' ? (TOUCH ? 'Mic blocked' : 'Mic blocked · fix') : TOUCH ? 'Voice off' : 'Voice off · V';
+  chip.title = air ? 'Voice is on: drivers within about 60 m hear you when you speak. Click to turn it off.' : 'Turn voice on to talk to the drivers near you';
+  $('ow-voiceset')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'on') === cityNet.talkHeld));
 }
+// voice comes on by itself when you drive in if you left it on last time, or have just allowed the mic
+let voiceWanted = false;
 async function askMicNow() {
   const r = await cityNet.askMic();
   setMic(r.ok ? 'on' : 'blocked');
@@ -1095,7 +1096,7 @@ async function askMicNow() {
 function micGate() {
   return new Promise(async (done) => {
     const p = await micPermission();
-    if (p === 'granted' || cityNet.off) { setMic(p === 'granted' ? 'on' : 'off'); done(); return; }
+    if (p === 'granted' || cityNet.off) { setMic(p === 'granted' ? 'on' : 'off'); voiceWanted = p === 'granted' && cityNet.voicePref === '1'; done(); return; }
     ovl('ow-mic', true);
     const help = $('om-help');
     help.hidden = true;
@@ -1103,21 +1104,22 @@ function micGate() {
     const finish = () => { ovl('ow-mic', false); done(); };
     $('om-allow').onclick = async () => {
       const r = await askMicNow();
-      if (r.ok) { stats.track('ow', { k: 'mic', v: 'on' }); finish(); return; }
+      if (r.ok) { voiceWanted = true; stats.track('ow', { k: 'mic', v: 'on' }); finish(); return; }
       help.textContent = micHelp(r.reason); help.hidden = false; $('om-allow').textContent = 'Try again';
       stats.track('ow', { k: 'mic', v: r.reason });
     };
     $('om-skip').onclick = () => { setMic(p === 'denied' ? 'blocked' : 'off'); stats.track('ow', { k: 'mic', v: 'skip' }); finish(); };
   });
 }
-$('ow-micchip').addEventListener('click', async () => {
-  if (micState === 'on') { note('info', 'Your mic is on', TOUCH ? 'Hold TALK to speak to drivers near you (about 60 m)' : 'Hold V to speak to drivers near you (about 60 m)'); return; }
-  const r = await askMicNow();
-  if (r.ok) note('info', 'Microphone on', TOUCH ? 'Hold TALK to speak' : 'Hold V to speak');
-  else { $('mic-help-t').textContent = micHelp(r.reason); $('mic-help').hidden = false; }
-});
+$('ow-micchip').addEventListener('click', () => cityNet.toggleVoice());
+$('ow-voiceset').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) cityNet.talk(v === 'on'); });
 cityNet.on('talk', () => setMic(micState));
-setInterval(() => { if (running) setMic(micState); }, 1500);
+cityNet.on('speak', () => setMic(micState));
+setInterval(() => {
+  if (!running) return;
+  if (voiceWanted && cityNet.online) { voiceWanted = false; cityNet.talk(true); }
+  setMic(micState);
+}, 1500);
 
 async function enter(at = null) {
   if (!at) await micGate(); else { const p = await micPermission(); setMic(p === 'granted' ? 'on' : p === 'denied' ? 'blocked' : 'off'); }

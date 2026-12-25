@@ -43,7 +43,7 @@
       <div class="ow-clock"><b id="ow-clock">07:30</b><small id="ow-ap">AM</small><span id="ow-wx"></span></div>
       <div class="ow-map"><canvas id="minimap" width="352" height="352"></canvas><button class="ow-map-x" id="ow-map-big" aria-label="Open the city map"></button><span class="ow-map-key" aria-hidden="true"><kbd>M</kbd> Map</span></div>
       <button class="ow-wp" id="ow-wp" hidden><span class="wp-dot"></span><span id="wp-text"></span><span class="wp-x" aria-label="Remove route">×</span></button>
-      <button class="ow-micchip" id="ow-micchip" data-st="off" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg><span id="ow-mictext">Mic off</span></button>
+      <button class="ow-micchip" id="ow-micchip" data-st="off" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg><span id="ow-mictext">Voice off</span></button>
       <div class="ow-road" id="ow-road"></div>
       <a class="ow-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
     </div>
@@ -79,7 +79,7 @@
       <b id="hp-title">Auto stopped</b>
       <p id="hp-text"></p>
       <div class="hp-acts" id="hp-acts"><button class="primary" data-help="pump">Tow to a pump</button><button class="ghost" data-help="workshop">Tow to a workshop</button></div>
-      <div class="hp-acts" hidden><button class="ghost" id="hp-now">Don’t wait · call a city driver</button></div>
+      <div class="hp-acts" hidden><button class="ghost" id="hp-now">Mechanic · patch it here</button></div>
     </div>
     <!-- a driver near you has broken down: take the request or not (src/tow.js) -->
     <div class="tow-req" id="towoffer" hidden role="alertdialog" aria-live="assertive" aria-labelledby="to-title">
@@ -103,7 +103,7 @@
         <button data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
         <button data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
       </div>
-      <div class="t-mp"><button class="t-talk" data-ow-talk aria-label="Hold to talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>TALK</span></button><button class="t-chat" data-ow-chat aria-label="Chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></button></div>
+      <div class="t-mp"><button class="t-talk" data-ow-talk aria-label="Voice on or off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>MIC</span></button><button class="t-chat" data-ow-chat aria-label="Chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></button></div>
       <div class="t-pedals">
         <button class="t-brake" data-k="down" aria-label="Brake and reverse"><i></i><span>BRAKE</span></button>
         <button class="t-gas" data-k="up" aria-label="Accelerate"><i></i><span>GAS</span></button>
@@ -172,7 +172,7 @@
     <div class="card ow-small ow-mic-card">
       <div class="ow-mic-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></div>
       <div class="logo"><span class="ml">മൈക്ക് ഓൺ ആക്കൂ</span><span class="en">Talk to drivers in Kochi</span></div>
-      <p class="tag">Kochi is shared with every player. Turn on your microphone so the drivers near you can hear you. You’re only on air while you hold <b class="k-desk">V</b><b class="k-touch">TALK</b>.</p>
+      <p class="tag">Kochi is shared with every player. Turn on your microphone and the drivers near you (about 60 m) hear you when you speak. Switch voice off and on any time with <b class="k-desk">V</b><b class="k-touch">MIC</b>.</p>
       <p class="ow-mic-help" id="om-help" hidden></p>
       <button id="om-allow" class="primary ow-go">Allow microphone</button>
       <button id="om-skip" class="ow-mic-skip" type="button">Continue without voice</button>
@@ -201,7 +201,7 @@
         <div class="set"><span>Dialogue</span><div class="seg" data-ow="lang"><button data-v="ml">മലയാളം</button><button data-v="mlmg">+ Manglish</button><button data-v="all">+ English</button></div></div>
         <div class="set"><span>When tired</span><div class="seg" data-ow="dim"><button data-v="dim">Dim the screen</button><button data-v="banner">Show a banner</button></div></div>
         <div class="set"><span>Graphics</span><div class="seg" data-ow="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button></div></div>
-        <div class="set"><span>Voice chat</span><span class="ow-val">Off · comes with the shared city</span></div>
+        <div class="set"><span>Voice chat</span><div class="seg" id="ow-voiceset"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
         <div class="set"><span>Sound</span><div class="seg" data-ow="mute"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
       </section>
 
@@ -225,7 +225,7 @@
           <span><kbd>C</kbd></span><span>Camera</span>
           <span><kbd>Q</kbd> <kbd>,</kbd><kbd>.</kbd></span><span>Radio: tap Q next station · hold Q off · previous · next</span>
           <span><kbd>Enter</kbd></span><span>Type a message to the drivers near you</span>
-          <span><kbd>V</kbd> hold</span><span>Talk to the drivers near you (they hear you within about 60 m)</span>
+          <span><kbd>V</kbd></span><span>Voice on / off: while it’s on, drivers within about 60 m hear you</span>
           <span><kbd>1</kbd> <kbd>2</kbd></span><span>Answer when someone talks to you: passengers, police, other drivers</span>
           <span><kbd>M</kbd></span><span>City map: pumps, workshops, chaya kadas, stands · set a route</span>
           <span><kbd>R</kbd> hold</span><span>Stuck? Back on the road</span>
