@@ -260,7 +260,7 @@ const blocks = new RoadBlocks(scene, world, traffic, crowd, { avoid: [[[3, 2], [
 const missions = new Missions(scene, world, player);
 // the same auto as Open World: energy, petrol and wear, chaya kadas, pumps, workshops, and a tow when it stops
 const services = new TownServices(scene, world);
-const car = { energy: 100, petrol: 100, damage: { brakes: 0, engine: 0, wiper: 0, tyres: 0 }, stats: { chaya: 0 } };
+const car = { energy: 100, petrol: 100, damage: { body: 0, brakes: 0, engine: 0, wiper: 0, tyres: 0 }, stats: { chaya: 0 } };
 const care = new Care({ data: car }, services);
 const help = new Help(scene, { places: services.places, nearestRoad: townRoads.nearestRoad }, townRoads, player);
 // what you can spend: today's takings before the rent (the rent is already paid), down to the credit line
@@ -533,8 +533,8 @@ function careEvents() {
     if (e.type === 'energy-empty') hud.toast('warn', 'Too tired', '20 km/h at most until you have a chaya');
     if (e.type === 'petrol-low') hud.toast('warn', `Petrol at ${TUNE.petrolWarn}%`, 'Fill up at a pump · blue on the map');
     if (e.type === 'petrol-empty') hud.toast('warn', 'Out of petrol', 'Call for help to get towed to a pump');
-    if (e.type === 'damaged') hud.toast('warn', `${PARTS[e.part].name} damaged`, `${PARTS[e.part].what} · fix it at a workshop (purple on the map)`);
-    if (e.type === 'broken') hud.toast('warn', `${PARTS[e.part].name} gone`, e.part === 'engine' || e.part === 'tyres' ? 'The auto can’t go: call for a tow' : PARTS[e.part].what);
+    if (e.type === 'damaged' && e.part !== 'body') hud.toast('warn', `${PARTS[e.part].name} damaged`, `${PARTS[e.part].what} · fix it at a workshop (purple on the map)`);
+    if (e.type === 'broken') hud.toast('warn', e.part === 'body' ? 'Auto broken down' : `${PARTS[e.part].name} gone`, e.part === 'body' ? 'Too many hits · call a driver for help' : e.part === 'engine' || e.part === 'tyres' ? 'The auto can’t go: call for a tow' : PARTS[e.part].what);
     if (e.type === 'resting') hud.toast('info', 'Resting in the seat', 'Energy is coming back slowly');
     if (e.type === 'chaya-done') hud.toast('cash', 'Fresh again', 'Back on the road');
     if (e.type === 'fill-done') hud.toast('cash', `Tank at ${Math.round(car.petrol)}%`, '');
@@ -688,7 +688,7 @@ function drawHelp() {
     $c('hp-text').textContent = `To ${help.target.place.name} · ${Math.round(Math.max(0, help.path?.len - help.s) / 10) * 10} m to go`;
     acts.hidden = true;
   } else {
-    const why = car.petrol <= 0 ? 'Out of petrol.' : car.damage.engine >= 1 ? 'The engine has given up.' : 'A tyre is gone.';
+    const why = car.petrol <= 0 ? 'Out of petrol.' : care.broken ? 'Too many hits: the auto has broken down.' : car.damage.engine >= 1 ? 'The engine has given up.' : 'A tyre is gone.';
     $c('hp-title').textContent = 'Auto stopped';
     $c('hp-text').textContent = `${why} Call another driver to tow you. It’s free: the town pays the helper.`;
     acts.hidden = false;
@@ -740,12 +740,14 @@ function drawTowOffer() {
   if (el.hidden) return;
   $c('to-yes').hidden = !!g; $c('to-no').hidden = !!g; $c('to-stop').hidden = !g;
   if (g) {
+    el.classList.add('going'); $c('to-kind').textContent = g.tied ? 'Towing' : 'On your way';
     $c('to-title').textContent = g.tied ? `Towing ${g.name}` : `Going to help ${g.name}`;
     $c('to-text').textContent = g.tied ? `To ${g.place?.name ?? 'the pump'} · ${Math.round((g.left ?? 0) / 10) * 10} m · keep it under 25 km/h` : `${Math.round((g.far ?? 0) / 10) * 10} m away · follow the white pin`;
   } else {
-    el.dataset.id = o.id;
-    $c('to-title').textContent = `${o.name}’s auto has stopped`;
-    $c('to-text').textContent = `${Math.round(o.dist / 10) * 10} m away · tow them to ${o.place} · the town pays you about ₹${50 + Math.round((o.dist / 1000) * 15)}`;
+    el.classList.remove('going'); el.dataset.id = o.id;
+    $c('to-kind').textContent = 'Breakdown · help needed';
+    $c('to-title').textContent = `${o.name}’s auto has broken down`;
+    $c('to-text').textContent = `${Math.round(o.dist / 10) * 10} m from you · needs a tow to ${o.place} · the town pays you about ₹${50 + Math.round((o.dist / 1000) * 15)}. Take this request?`;
   }
 }
 $c('to-yes').addEventListener('click', () => { const id = $c('towoffer').dataset.id; if (id && !standTow.give) { standTow.accept(id); stats.track('tow', { k: 'friend-accept' }); } });
@@ -758,17 +760,17 @@ function towPins() {
 }
 
 // energy and petrol under today's money; a small warning for each hurt part; the dim when tired
-const meters = { energy: $c('m-energy'), petrol: $c('m-petrol') };
+const meters = { energy: $c('m-energy'), health: $c('m-health'), petrol: $c('m-petrol') };
 function drawCare() {
-  for (const k of ['energy', 'petrol']) {
-    const el = meters[k], v = car[k];
+  for (const k of ['energy', 'health', 'petrol']) {
+    const el = meters[k], v = k === 'health' ? care.health : car[k];
     el.querySelector('.bar i').style.width = `${v}%`;
-    const tgt = k === 'energy' ? care.sipping?.to : care.filling?.to;
+    const tgt = k === 'energy' ? care.sipping?.to : k === 'petrol' ? care.filling?.to : 0;
     el.querySelector('.bar u').style.width = `${tgt ?? 0}%`;
-    const low = k === 'energy' ? v < TUNE.lowEnergy : v < TUNE.petrolWarn;
+    const low = k === 'energy' ? v < TUNE.lowEnergy : k === 'health' ? v < 30 : v < TUNE.petrolWarn;
     el.classList.toggle('low', low && v > 0);
     el.classList.toggle('empty', v <= 0);
-    const txt = v <= 0 ? (k === 'energy' ? 'Tired' : 'Empty') : low ? `Low ${Math.ceil(v)}%` : `${Math.ceil(v)}%`;
+    const txt = v <= 0 ? (k === 'energy' ? 'Tired' : k === 'health' ? 'Broken' : 'Empty') : low ? `Low ${Math.ceil(v)}%` : `${Math.ceil(v)}%`;
     const pct = el.querySelector('.pct'); if (pct.textContent !== txt) pct.textContent = txt;
   }
   const warn = care.damaged.map(([k, v]) => `<span class="${v >= 0.6 ? 'bad' : ''}">${PARTS[k].name}${v >= 1 ? ' gone' : v >= 0.6 ? ' bad' : ''}</span>`).join('');
@@ -1652,4 +1654,4 @@ window.__ottam.setCam = (m) => { camMode = m; };
 window.__ottam.renderer = renderer;
 Object.assign(window.__ottam, { care, help, services, car, money, standTow, crowd, blocks });
 window.__ottam.weather = weather;
-window.__ottam.gfx = gfx; window.__ottam.mp = mp; window.__ottam.frameFlatness = frameFlatness;
+window.__ottam.care = care; window.__ottam.gfx = gfx; window.__ottam.mp = mp; window.__ottam.frameFlatness = frameFlatness;

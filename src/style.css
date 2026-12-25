@@ -747,6 +747,7 @@ html.touch .townmap .tm-key { flex-direction: column; left: calc(16px + var(--sl
 #hud:not(.ow-hud) .ow-meter .bar u { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: rgba(255, 255, 255, 0.28); transition: width 0.2s ease; }
 #m-energy .bar i { background: linear-gradient(90deg, #e0a030, #ffd36b); }
 #m-petrol .bar i { background: linear-gradient(90deg, #4fa3d9, #8fd0ff); }
+#m-health .bar i { background: linear-gradient(90deg, #2fa866, #7fe0a0); }
 #hud:not(.ow-hud) .ow-meter .pct { min-width: 48px; text-align: right; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--muted); }
 #hud:not(.ow-hud) .ow-meter.low .ic { color: #ffb300; }
 #hud:not(.ow-hud) .ow-meter.low .pct { color: #ffcf66; }
@@ -805,3 +806,31 @@ html.touch #hud:not(.ow-hud) .svc-card kbd { display: none; }
 /* a menu is open: the game's own cards, dials and notes don't peek out round it */
 body:has(#pause:not([hidden])) #hud, body:has(#ow-pause:not([hidden])) #hud { opacity: 0; pointer-events: none; }
 body:has(#pause:not([hidden])) .radio-note, body:has(#ow-pause:not([hidden])) .radio-note { opacity: 0; }
+
+/* ---------- a driver near you has broken down: the red request (src/tow.js), both modes ---------- */
+.tow-req { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); z-index: 8; width: min(640px, calc(100vw - 32px), max(440px, calc(100vw - 560px))); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px; padding: 14px 16px 14px 18px; border-radius: 20px; pointer-events: auto;
+  color: #fff; background: linear-gradient(180deg, #d32f2f, #a31515); border: 1px solid rgba(255, 255, 255, 0.28); box-shadow: 0 18px 44px rgba(120, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.25); animation: tow-req-in 0.35s cubic-bezier(0.2, 1, 0.3, 1); }
+.tow-req[hidden] { display: none; }
+.tow-req .tr-ic { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.16); animation: tow-req-pulse 1.1s ease-in-out infinite; }
+.tow-req .tr-ic svg { width: 24px; height: 24px; }
+.tow-req small { display: block; font-size: 11px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.85; }
+.tow-req b { display: block; font-size: 18px; font-weight: 800; line-height: 1.25; }
+.tow-req p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.35; opacity: 0.92; }
+.tow-req .tr-acts { display: flex; flex-direction: column; gap: 6px; }
+.tow-req button { height: 38px; padding: 3px 18px 0; border: 0; border-radius: 99px; font: 800 15px var(--ui); white-space: nowrap; cursor: pointer; }
+.tow-req button[hidden] { display: none; }
+.tow-req .tr-yes { background: #fff; color: #9c1414; }
+.tow-req .tr-no { background: rgba(0, 0, 0, 0.28); color: #fff; }
+.tow-req button:hover { filter: brightness(1.08); }
+.tow-req button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.tow-req kbd { margin-left: 4px; }
+/* accepted: the alarm is over, a calm card says how the tow is going */
+.tow-req.going { background: linear-gradient(180deg, #2b2d2a, #1b1c1a); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1); }
+.tow-req.going .tr-ic { animation: none; color: var(--auto); }
+@keyframes tow-req-in { from { opacity: 0; transform: translate(-50%, -14px); } }
+@keyframes tow-req-pulse { 50% { background: rgba(255, 255, 255, 0.34); transform: scale(1.08); } }
+html.touch .tow-req { top: 44px; gap: 10px; padding: 10px 12px; border-radius: 16px; }
+html.touch .tow-req b { font-size: 15px; } html.touch .tow-req p { font-size: 12px; }
+html.touch .tow-req .tr-ic { width: 34px; height: 34px; }
+html.touch .tow-req kbd { display: none; }
+@media (prefers-reduced-motion: reduce) { .tow-req, .tow-req .tr-ic { animation: none; } }

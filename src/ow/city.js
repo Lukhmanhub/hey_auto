@@ -12,6 +12,7 @@ import { Posters } from '../posters.js';
 import { PARTIES, wallSlogan } from '../prints.js';
 import { billboardKit, billboardAt, BOARD, BOARD_COUNT, AD_BOARDS } from '../billboards.js';
 import { adPrint, AD_COUNT } from '../adprints.js';
+import { StreetLights } from '../streetlights.js';
 
 export const RANK = { primary: 5, primary_link: 4, secondary: 4, secondary_link: 3, tertiary: 3, tertiary_link: 2, unclassified: 2, residential: 1, living_street: 0, service: 0 };
 const CHUNK = 128;
@@ -273,6 +274,40 @@ export class City {
         this.roadGrid.add(s, e.half + FOOT_W);
       }
     }
+    this.buildStreetLights();
+  }
+  // Street lights along every road (src/streetlights.js): alternating sides on the highways and main roads,
+  // one side of the smaller roads, a sparse line down the lanes. Kept clear of junctions.
+  buildStreetLights() {
+    const lamps = [];
+    this.lampGrid = new Map();   // the posts, by 16 m cell, for collisions
+    for (const e of this.data.edges) {
+      if (e.br || e.len < 24) continue;
+      const big = e.rank >= 4, main = e.rank >= 3;
+      const step = big ? 24 : main ? 30 : e.rank === 2 ? 40 : 52;
+      const off = e.half + (e.fp ? FOOT_W + 0.35 : 0.9);
+      const n = Math.max(1, Math.floor((e.len - 16) / step));
+      for (let i = 0; i < n; i++) {
+        const d = 8 + (e.len - 16) * ((i + 0.5) / n);
+        let k = 1; while (k < e.cum.length - 1 && e.cum[k] < d) k++;
+        const a = e.p[k - 1], b = e.p[k], L = e.cum[k] - e.cum[k - 1] || 1, t = (d - e.cum[k - 1]) / L;
+        const tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+        // highways and main roads: staggered left and right (closer together on the highways); smaller roads: one side
+        const first = main ? (i % 2 ? 1 : -1) : (e.id % 2 ? 1 : -1);
+        for (const side of [first, -first]) {
+          const nx = -tz * side, nz = tx * side, lx = x + nx * off, lz = z + nz * off;
+          // not in the other carriageway or a side road: try the other side, or leave this one out
+          const r = this.nearestRoad(lx, lz, 14, (o) => o !== e);
+          if (r && r.d < r.e.half + (r.e.fp ? FOOT_W : 0) + 0.3) continue;
+          lamps.push({ x: lx, z: lz, dx: -nx, dz: -nz, pole: true });
+          const key = `${Math.floor(lx / 16)},${Math.floor(lz / 16)}`;
+          if (!this.lampGrid.has(key)) this.lampGrid.set(key, []);
+          this.lampGrid.get(key).push({ x: lx, z: lz });
+          break;
+        }
+      }
+    }
+    this.streetLights = new StreetLights(this.scene, lamps, { h: 7.6, arm: 2.1, reach: 3.6, size: 30 });
   }
   // The nearest road to (x, z): its segment, distance from the centre line, how far along the edge, which side
   nearestRoad(x, z, r = 24, filter) {
@@ -353,6 +388,16 @@ export class City {
           if (d >= R || d < 1e-6) continue;
           pos.x += (dx / d) * (R - d); pos.z += (dz / d) * (R - d);
           hit = { nx: dx / d, nz: dz / d, tag: o.tag };
+        }
+        // street lamp posts: steel, they don't move
+        if (city.lampGrid) for (let i = Math.floor((pos.x - r - 0.2) / 16); i <= Math.floor((pos.x + r + 0.2) / 16); i++) for (let j = Math.floor((pos.z - r - 0.2) / 16); j <= Math.floor((pos.z + r + 0.2) / 16); j++) {
+          const l = city.lampGrid.get(`${i},${j}`);
+          if (l) for (const o of l) {
+            const dx = pos.x - o.x, dz = pos.z - o.z, d = Math.hypot(dx, dz), R = r + 0.14;
+            if (d >= R || d < 1e-6) continue;
+            pos.x += (dx / d) * (R - d); pos.z += (dz / d) * (R - d);
+            hit = { nx: dx / d, nz: dz / d, tag: 'pole' };
+          }
         }
         return hit;
       },
@@ -509,6 +554,7 @@ export class City {
     if (old) this.dropChunk(k, old);   // a new level of detail replaces the old one in the same frame
     const cd = this.cdata.get(k);
     const g = new THREE.Group();
+    g.renderOrder = -2;   // the ground of a chunk is drawn before the lamps' pools of light (streetlights.js)
     const ch = { group: g, lod, i, j, top: 8, full: this.tileReady(this.tileOf((i + 0.5) * CHUNK, (j + 0.5) * CHUNK)) };
     this.chunks.set(k, ch);
     if (cd) {
@@ -957,7 +1003,7 @@ export class City {
     };
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2), mat);
     ground.position.set((B.minX + B.maxX) / 2, 0, (B.minZ + B.maxZ) / 2);
-    ground.receiveShadow = true;
+    ground.receiveShadow = true; ground.renderOrder = -2;
     this.scene.add(ground);
     this.ground = ground;
   }
@@ -998,7 +1044,7 @@ export class City {
       list.forEach((g) => g.dispose());
     }
     this.scene.add(water);
-    if (!flat.empty) { const m = flat.mesh(this.mats.flat, { cast: false }); this.scene.add(m); }
+    if (!flat.empty) { const m = flat.mesh(this.mats.flat, { cast: false }); m.renderOrder = -2; this.scene.add(m); }
   }
 
   // ---------- hand-built landmark: Jawaharlal Nehru Stadium, Kaloor (M6) ----------
@@ -1090,7 +1136,7 @@ export class City {
   }
 
   setWet(w) { this.mats.setWet(w); }
-  setNight(n) { this.mats.setNight(n); billboardKit(vcMat).setNight(n); }
+  setNight(n) { this.mats.setNight(n); billboardKit(vcMat).setNight(n); this.streetLights?.setNight(n); }
 }
 
 // Calls fn(a, b, s0) for each sub-segment of edge points [k0, k1] that lies between distances ta and tb

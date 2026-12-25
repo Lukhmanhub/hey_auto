@@ -13,7 +13,7 @@ export const TUNE = {
   chaya: { price: 15, gain: 40, secs: 10 },   // A5
   litre: 1.6,             // ₹ per % of the tank: a full tank is ₹160 (₹250 ate two thirds of a driver's fares)
   credit: -150,           // the chaya chettan and the pump will write it in the book down to this
-  repair: { brakes: 140, engine: 320, wiper: 60, tyres: 160 },   // ₹ for fixing a part that's fully gone
+  repair: { body: 240, brakes: 140, engine: 320, wiper: 60, tyres: 160 },   // ₹ for fixing a part that's fully gone
   // the safety net: whatever happens, a broke driver with a broken auto can always get moving again
   floor: -600,            // fines and emergency help never take the book below this (the rest is let go)
   patchTo: 0.45,          // "get me going" brings a broken part back to this much wear: drivable, not new
@@ -24,8 +24,10 @@ export const TUNE = {
   restAfter: 4, restRate: 0.3,   // parked this many seconds, energy comes back at this % a second
 };
 // which parts to fix first when money is short: the ones that stop the auto
-const PRIORITY = ['engine', 'tyres', 'brakes', 'wiper'];
+const PRIORITY = ['body', 'engine', 'tyres', 'brakes', 'wiper'];
 export const PARTS = {
+  // the auto's health bar: every hit takes some, and at nothing the auto has broken down
+  body: { name: 'Body', ml: 'ബോഡി', what: 'Every hit takes health; at zero the auto breaks down', icon: 'engine' },
   brakes: { name: 'Brakes', ml: 'ബ്രേക്ക്', what: 'Stops take longer', icon: 'brake' },
   engine: { name: 'Engine', ml: 'എഞ്ചിൻ', what: 'Slower, coughs and smokes', icon: 'engine' },
   wiper: { name: 'Wiper', ml: 'വൈപ്പർ', what: 'Rain blurs the windscreen', icon: 'wiper' },
@@ -46,12 +48,17 @@ export class Care {
     this.holeCd = 0;
     this.cough = 0;
     this.pullDir = Math.random() < 0.5 ? 1 : -1;
+    this.d.damage.body ??= 0;   // older saves have no health yet
   }
   get energy() { return this.d.energy; }
   get petrol() { return this.d.petrol; }
   get damage() { return this.d.damage; }
-  get stuck() { return this.d.petrol <= 0 || this.d.damage.engine >= 1 || this.d.damage.tyres >= 1; }
-  get damaged() { return Object.entries(this.d.damage).filter(([, v]) => v >= 0.15); }
+  get stuck() { return this.d.petrol <= 0 || this.d.damage.engine >= 1 || this.d.damage.tyres >= 1 || this.d.damage.body >= 1; }
+  // health, 100 (new) to 0 (broken down): what the bar under energy shows
+  get health() { return Math.max(0, 100 * (1 - (this.d.damage.body ?? 0))); }
+  get broken() { return (this.d.damage.body ?? 0) >= 1; }
+  // the small warning chips: every hurt part but the body, which has its own bar
+  get damaged() { return Object.entries(this.d.damage).filter(([k, v]) => k !== 'body' && v >= 0.15); }
   repairCost(parts = Object.keys(PARTS)) { return parts.reduce((s, k) => s + Math.round(this.d.damage[k] * TUNE.repair[k] / 5) * 5, 0); }
   // how a part is doing, in words a driver uses
   static state(v) { return v >= 1 ? 'gone' : v >= 0.6 ? `bad (${Math.round(v * 100)}% worn)` : `${Math.round(v * 100)}% worn`; }
@@ -149,11 +156,12 @@ export class Care {
   crash(impact) {
     if (impact < 4) return;
     const k = Math.min(1, (impact - 3.5) / 12), r = Math.random();
-    const hit = { engine: k * (0.12 + r * 0.14), brakes: k * (0.08 + (1 - r) * 0.1), wiper: impact > 8 && Math.random() < 0.25 ? 0.35 : 0, tyres: Math.random() < 0.2 ? k * 0.15 : 0 };
+    // health goes with every real hit: a scrape costs a few points, a head-on crash a quarter of the bar
+    const hit = { body: 0.03 + k * 0.24, engine: k * (0.12 + r * 0.14), brakes: k * (0.08 + (1 - r) * 0.1), wiper: impact > 8 && Math.random() < 0.25 ? 0.35 : 0, tyres: Math.random() < 0.2 ? k * 0.15 : 0 };
     for (const p of Object.keys(hit)) {
       const now = this.d.damage[p];
       hit[p] = Math.min(hit[p], 0.3);
-      if (now < 0.6) hit[p] = Math.min(hit[p], 0.95 - now);
+      if (now < 0.6 && p !== 'body') hit[p] = Math.min(hit[p], 0.95 - now);   // health alone can run out in one go
     }
     this.hurt(hit);
   }
@@ -207,7 +215,7 @@ export class Care {
     const some = [];
     let price = 0;
     for (const k of PRIORITY) if (parts.includes(k)) { const c = this.repairCost([k]); if (price + c <= room) { some.push(k); price += c; } }
-    const stops = (k) => (k === 'engine' || k === 'tyres') && dmg[k] >= 1;
+    const stops = (k) => (k === 'engine' || k === 'tyres' || k === 'body') && dmg[k] >= 1;
     const moves = parts.filter(stops).every((k) => some.includes(k));
     if (some.length && moves) return { ...base, kind: 'some', price, fix: some };
     // patch: the parts that are bad come back to drivable, at half the workshop rate

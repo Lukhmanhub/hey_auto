@@ -15,7 +15,7 @@ const clean = (s, n) => String(s ?? '').replace(/[<>\u0000-\u001f]/g, '').trim()
 // A city room that always has someone in it never restarts, so it would keep running the code it started
 // with. Bump this when the City class changes: new connections then go to fresh rooms on the new code
 // (drivers already in an old room move over the next time they connect).
-const CITY_GEN = 3;
+const CITY_GEN = 4;
 
 export { Analytics } from './analytics.js';
 
@@ -206,6 +206,9 @@ export class City {
     if (m.t === 's') {
       // only numbers we understand go on; positions are clamped to the map's size
       const s = { t: 's', x: num(m.x, 20000), z: num(m.z, 20000), h: num(m.h, 100), v: num(m.v, 60), p: m.p ? 1 : 0, k: m.k ? 1 : 0, from: me.id };
+      // towing between drivers (src/tow.js): a stopped auto says where it needs to go, a helper says whom they tow
+      if (m.hq === 'pump' || m.hq === 'workshop') { s.hq = m.hq; s.hx = num(m.hx, 20000); s.hz = num(m.hz, 20000); s.hn = clean(m.hn, 40); }
+      if (typeof m.tw === 'string' && m.tw) s.tw = m.tw.replace(/[^a-z0-9]/gi, '').slice(0, 16);
       me.x = s.x; me.z = s.z; me.s = s; me.k++;
       const str = JSON.stringify(s), far = me.k % FAR_EVERY === 0;
       for (const o of this.members.values()) if (o !== me && (far || Math.hypot(o.x - me.x, o.z - me.z) < NEAR)) this.send(o, str);

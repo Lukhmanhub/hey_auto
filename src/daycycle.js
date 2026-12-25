@@ -5,8 +5,8 @@ export const MINUTES_PER_SECOND = 1;
 
 // Sky and light keyframes through a clear Kerala day. Interpolated smoothly (and wrapped at midnight).
 const K = [
-  { h: 0, top: '#070d1c', horizon: '#141c2e', sunCol: '#9fb4ff', sun: 0.32, hemiSky: '#33456e', hemiGround: '#0b0d12', hemi: 0.32, exposure: 1.35, env: 0.07, fogFar: 300, night: 1 },
-  { h: 4.9, top: '#0b1428', horizon: '#1d2740', sunCol: '#9fb4ff', sun: 0.3, hemiSky: '#33456e', hemiGround: '#0b0d12', hemi: 0.32, exposure: 1.35, env: 0.07, fogFar: 300, night: 1 },
+  { h: 0, top: '#070d1c', horizon: '#141c2e', sunCol: '#9fb4ff', sun: 0.42, hemiSky: '#40558a', hemiGround: '#14161c', hemi: 0.46, exposure: 1.4, env: 0.11, fogFar: 300, night: 1 },
+  { h: 4.9, top: '#0b1428', horizon: '#1d2740', sunCol: '#9fb4ff', sun: 0.4, hemiSky: '#40558a', hemiGround: '#14161c', hemi: 0.46, exposure: 1.4, env: 0.11, fogFar: 300, night: 1 },
   { h: 5.8, top: '#26385c', horizon: '#c98b6a', sunCol: '#ff9a5a', sun: 0.45, hemiSky: '#8a8fb0', hemiGround: '#2a2a22', hemi: 0.35, exposure: 1.2, env: 0.25, fogFar: 380, night: 0.5 },
   { h: 6.6, top: '#5e8ec4', horizon: '#f2c49a', sunCol: '#ffb070', sun: 1.6, hemiSky: '#b4bcd8', hemiGround: '#6e5c4c', hemi: 0.42, exposure: 1.05, env: 0.4, fogFar: 520, night: 0 },
   // daytime: one warm sun (#FFD9A8), a cool sky fill (hemisphere #ABB5D6 over #806A58), a clear blue sky
@@ -21,8 +21,8 @@ const K = [
   { h: 18.75, top: '#2c3c6a', horizon: '#e0705a', sunCol: '#ff5a3a', sun: 0.55, hemiSky: '#a88aa0', hemiGround: '#2a2020', hemi: 0.38, exposure: 1.15, env: 0.25, fogFar: 400, night: 0.3 },
   // dusk / twilight blue hour
   { h: 19.3, top: '#141f40', horizon: '#5a4466', sunCol: '#b89ad0', sun: 0.35, hemiSky: '#5a6090', hemiGround: '#14141a', hemi: 0.34, exposure: 1.25, env: 0.12, fogFar: 340, night: 0.75 },
-  { h: 20, top: '#0a1124', horizon: '#1d2236', sunCol: '#9fb4ff', sun: 0.32, hemiSky: '#33456e', hemiGround: '#0b0d12', hemi: 0.32, exposure: 1.35, env: 0.07, fogFar: 300, night: 1 },
-  { h: 24, top: '#070d1c', horizon: '#141c2e', sunCol: '#9fb4ff', sun: 0.32, hemiSky: '#33456e', hemiGround: '#0b0d12', hemi: 0.32, exposure: 1.35, env: 0.07, fogFar: 300, night: 1 },
+  { h: 20, top: '#0a1124', horizon: '#1d2236', sunCol: '#9fb4ff', sun: 0.42, hemiSky: '#40558a', hemiGround: '#14161c', hemi: 0.46, exposure: 1.4, env: 0.11, fogFar: 300, night: 1 },
+  { h: 24, top: '#070d1c', horizon: '#141c2e', sunCol: '#9fb4ff', sun: 0.42, hemiSky: '#40558a', hemiGround: '#14161c', hemi: 0.46, exposure: 1.4, env: 0.11, fogFar: 300, night: 1 },
 ].map((k) => ({ ...k, top: new THREE.Color(k.top), horizon: new THREE.Color(k.horizon), sunCol: new THREE.Color(k.sunCol), hemiSky: new THREE.Color(k.hemiSky), hemiGround: new THREE.Color(k.hemiGround) }));
 
 const out = { top: new THREE.Color(), horizon: new THREE.Color(), sunCol: new THREE.Color(), hemiSky: new THREE.Color(), hemiGround: new THREE.Color() };

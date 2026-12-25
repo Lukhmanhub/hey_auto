@@ -20,6 +20,7 @@
 .ow-meter .bar u { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: rgba(255, 255, 255, 0.28); transition: width 0.2s ease; }
 #ow-energy .bar i { background: linear-gradient(90deg, #e0a030, #ffd36b); }
 #ow-petrol .bar i { background: linear-gradient(90deg, #4fa3d9, #8fd0ff); }
+#ow-health .bar i { background: linear-gradient(90deg, #2fa866, #7fe0a0); }
 .ow-meter .pct { min-width: 40px; text-align: right; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--muted); }
 /* low: the icon and a word say it too, not only the colour */
 .ow-meter.low .ic { color: #ffb300; }

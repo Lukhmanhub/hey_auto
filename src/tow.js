@@ -13,8 +13,9 @@ const ROPE = 5.5, TIE = 9, ARRIVE = 14, TOP = 7;   // TOP: the helper keeps it u
 const payFor = (m) => 50 + Math.round((m / 1000) * 15);
 
 export class StandTow {
-  constructor(scene, mp, player, help) {
-    Object.assign(this, { scene, mp, player, help });
+  // range: only drivers this close are asked and offered (a stand is one small town; the shared city is not)
+  constructor(scene, mp, player, help, { range = Infinity } = {}) {
+    Object.assign(this, { scene, mp, player, help, range });
     this.ask = null;            // I'm stuck: { kind, place, t, helper, tied, trail, gone }
     this.give = null;           // I'm helping: { id, name, tied, dist, place, lost }
     this.declined = new Set();
@@ -28,6 +29,7 @@ export class StandTow {
   get active() { return !!this.ask || !!this.give; }
   name(id) { return this.mp.member(id)?.name ?? 'A driver'; }
   others() { return [...this.mp.remotes.values()].filter((r) => this.mp.fresh(r)); }
+  near() { const p = this.player.pos; return this.others().filter((r) => Math.hypot(r.pos.x - p.x, r.pos.z - p.z) <= this.range); }
 
   // what this driver adds to their position update
   state() {
@@ -39,7 +41,7 @@ export class StandTow {
   // ---------- the stuck side ----------
   // returns false when there's no one on the stand to ask: the caller calls a town driver straight away
   request(kind) {
-    if (!this.mp.active || !this.others().length) return false;
+    if (!this.mp.active || !this.near().length) return false;
     const n = this.help.nearest(kind);
     if (!n) return false;
     this.ask = { kind, place: n.place, t: ASK, helper: null, tied: false, trail: [], gone: 0 };
@@ -96,7 +98,7 @@ export class StandTow {
   // drivers on the stand whose auto has stopped and who nobody has gone for yet
   offers() {
     const taken = new Set(this.others().map((r) => r.s.tw).filter(Boolean));
-    return this.others().filter((r) => r.s.hq && !taken.has(r.id) && !this.declined.has(r.id))
+    return this.near().filter((r) => r.s.hq && !taken.has(r.id) && !this.declined.has(r.id))
       .map((r) => ({ id: r.id, name: this.name(r.id), kind: r.s.hq, place: r.s.hn || (r.s.hq === 'pump' ? 'a petrol pump' : 'a workshop'), dist: this.mp.distTo(r.id) }))
       .sort((a, b) => a.dist - b.dist);
   }

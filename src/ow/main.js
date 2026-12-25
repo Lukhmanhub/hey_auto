@@ -26,6 +26,7 @@ import { Graph } from './graph.js';
 import { OWTraffic } from './traffic.js';
 import { Rides } from './rides.js';
 import { Care, PARTS, TUNE } from './care.js';
+import { StandTow } from '../tow.js';
 // fines can push you into the book, but never past the floor: the rest is let go, so a run of bad luck can't
 // leave a debt no day of fares could pay
 const charge = (amt) => { const take = Math.max(0, Math.min(amt, D.money - TUNE.floor)); D.money -= take; return take; };
@@ -224,7 +225,7 @@ police.ask = asker;
 rides.ask = asker;
 const note = (kind, title, detail, amount) => notice($('toasts'), kind, title, detail, amount);
 const rules = new OWRules(city, law, (v) => {
-  if (help.state === 'towing') return;
+  if (help.state === 'towing' || cityTow.towed) return;
   // a patrol saw it: they collect on the spot; otherwise only an AI camera can fine you
   const cop = police.witness(v, player);
   const cam = !cop && v.camera && law.cameraNear(player.pos.x, player.pos.z);
@@ -267,6 +268,7 @@ const cityNet = new CityNet(scene, {
   onJoin: (who) => { if (running) note('info', `${who.name} is driving in Kochi`, 'Their name is over their auto and on the map'); },
   onLeave: (who) => { if (running) note('info', `${who.name} left the city`, ''); },
 });
+const cityTow = new StandTow(scene, cityNet, player, help, { range: 500 });
 const live = liveCount({ playing: () => running, count: () => cityNet.count, label: 'driving in Kochi', title: 'Find them on the map',
   onClick: () => { if (!running || paused) return; toggleMap(true); fmap.focus = 'drivers'; const o = cityNet.others[0]; if (o) fmap.centerOn((o.x + player.pos.x) / 2, (o.z + player.pos.z) / 2); drawLegend(); fmap.dirty = true; } });
 // voice: hold V (or TALK on a phone) to talk to the drivers around you, as on a Standard stand
@@ -340,6 +342,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyV') cityNet.talk(true);
   if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); openChat(true); }
   if (e.code === 'KeyC') actions.camera();
+  if (e.code === 'KeyG' && !$('towoffer').hidden) $(cityTow.give ? 'to-stop' : 'to-yes').click();
   if (e.code === 'KeyE') acceptRide();
   if (e.code === 'KeyX') rides.decline();
   if (e.code === 'KeyF') $('sh-buy').click();
@@ -644,21 +647,21 @@ function say(line, who) {
   sound.pop?.();
 }
 const fmt = (v) => `${v < 0 ? '−' : ''}₹${Math.abs(Math.round(v))}`;
-const meters = { energy: $('ow-energy'), petrol: $('ow-petrol') };
+const meters = { energy: $('ow-energy'), health: $('ow-health'), petrol: $('ow-petrol') };
 function drawHud(dt) {
   $('ow-money').textContent = fmt(D.money);
   $('ow-money').classList.toggle('neg', D.money < 0);
   const ml = document.querySelector('.ow-money small'), mt = D.money < 0 ? 'Owed in the book' : 'Money';
   if (ml && ml.textContent !== mt) ml.textContent = mt;
-  for (const k of ['energy', 'petrol']) {
-    const el = meters[k], v = D[k];
+  for (const k of ['energy', 'health', 'petrol']) {
+    const el = meters[k], v = k === 'health' ? care.health : D[k];
     el.querySelector('.bar i').style.width = `${v}%`;
-    const tgt = k === 'energy' ? care.sipping?.to : care.filling?.to;
+    const tgt = k === 'energy' ? care.sipping?.to : k === 'petrol' ? care.filling?.to : 0;
     el.querySelector('.bar u').style.width = `${tgt ?? 0}%`;
-    const low = k === 'energy' ? v < TUNE.lowEnergy : v < TUNE.petrolWarn;
+    const low = k === 'energy' ? v < TUNE.lowEnergy : k === 'health' ? v < 30 : v < TUNE.petrolWarn;
     el.classList.toggle('low', low && v > 0);
     el.classList.toggle('empty', v <= 0);
-    el.querySelector('.pct').textContent = v <= 0 ? (k === 'energy' ? 'Tired' : 'Empty') : low ? `Low ${Math.ceil(v)}%` : `${Math.ceil(v)}%`;
+    el.querySelector('.pct').textContent = v <= 0 ? (k === 'energy' ? 'Tired' : k === 'health' ? 'Broken' : 'Empty') : low ? `Low ${Math.ceil(v)}%` : `${Math.ceil(v)}%`;
   }
   // damage shows on the auto; the dashboard only lights a small warning for each hurt part
   const warn = care.damaged.map(([k, v]) => `<span class="${v >= 0.6 ? 'bad' : ''}">${PARTS[k].name}${v >= 1 ? ' gone' : v >= 0.6 ? ' bad' : ''}</span>`).join('');
@@ -717,8 +720,8 @@ const SHOP_IC = {
 };
 let shopAt = null;
 function nearShop() {
-  if (Math.abs(player.speed) > 1.5 || help.active) return null;
-  let best = null, bd = 11;
+  if (Math.abs(player.speed) > 1.5 || help.active || cityTow.towed) return null;
+  let best = null, bd = care.stuck ? 18 : 11;   // a towed auto is dropped a little short of the door: still "at" the shop
   for (const p of city.places) {
     if (p.kind !== 'chaya' && p.kind !== 'pump' && p.kind !== 'workshop') continue;
     const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z);
@@ -790,10 +793,26 @@ function drawHelp() {
   const el = $('ow-help');
   // a pump or workshop right here can fix it; anywhere else, offer the tow
   const fixHere = shopAt && (D.petrol <= 0 ? shopAt.kind === 'pump' : shopAt.kind === 'workshop');
-  const show = help.active || (care.stuck && Math.abs(player.speed) < 0.6 && !fixHere);
+  const a = cityTow.ask;
+  const show = help.active || !!a || (care.stuck && Math.abs(player.speed) < 0.6 && !fixHere);
   el.hidden = !show;
   if (!show) return;
   const acts = $('hp-acts');
+  $('hp-now').parentElement.hidden = !(a && !a.helper);
+  if (a) {
+    acts.hidden = true;
+    if (!a.helper) {
+      $('hp-title').textContent = 'Asking the drivers near you…';
+      $('hp-text').textContent = `They can accept or reject. To tow you to ${a.place.name}. If nobody takes it, a city driver comes in ${Math.ceil(a.t)} s.`;
+    } else if (!a.tied) {
+      $('hp-title').textContent = `${cityTow.name(a.helper)} is coming to tow you`;
+      $('hp-text').textContent = `${Math.round((a.dist ?? 0) / 10) * 10} m away · to ${a.place.name}`;
+    } else {
+      $('hp-title').textContent = `${cityTow.name(a.helper)} is towing you`;
+      $('hp-text').textContent = `To ${a.place.name} · ${Math.round(Math.hypot(player.pos.x - a.place.x, player.pos.z - a.place.z) / 10) * 10} m to go`;
+    }
+    return;
+  }
   if (help.state === 'coming') {
     $('hp-title').textContent = `${help.name} is coming with a rope`;
     $('hp-text').textContent = `${Math.round(help.distance / 10) * 10} m away · towing to ${help.target.place.name} · free for you`;
@@ -803,8 +822,8 @@ function drawHelp() {
     $('hp-text').textContent = `To ${help.target.place.name} · ${Math.round(Math.max(0, help.path?.len - help.s) / 10) * 10} m to go`;
     acts.hidden = true;
   } else {
-    const why = D.petrol <= 0 ? 'Out of petrol.' : D.damage.engine >= 1 ? 'The engine has given up.' : 'A tyre is gone.';
-    $('hp-title').textContent = 'Auto stopped';
+    const why = D.petrol <= 0 ? 'Out of petrol.' : care.broken ? 'Too many hits: the auto has broken down.' : D.damage.engine >= 1 ? 'The engine has given up.' : 'A tyre is gone.';
+    $('hp-title').textContent = care.broken ? 'Auto broken down' : 'Auto stopped';
     $('hp-text').textContent = `${why} Call another driver to tow you. It’s free: the city pays the helper.`;
     acts.hidden = false;
     const pumpFirst = D.petrol <= 0;
@@ -813,16 +832,71 @@ function drawHelp() {
     if ((acts.firstElementChild === pb) !== pumpFirst) acts.prepend(pumpFirst ? pb : wb);
   }
 }
+function callCityDriver(kind) {
+  if (help.call(kind)) { stats.track('ow', { k: 'tow-called' }); stats.track('ow', { k: 'tow-ai' }); return; }
+  // no one can reach you by road: a mechanic comes on a scooter and patches it where it stands
+  const o = care.roadsidePatch(money);
+  note('cash', 'A mechanic came by on his scooter', o.price ? `Patched up so it drives · ₹${o.price} in the book` : 'Patched up so it drives · pay him when you can');
+  saveNow();
+}
 document.querySelectorAll('[data-help]').forEach((b) => b.addEventListener('click', () => {
-  if (help.active) return;
-  if (help.call(b.dataset.help)) { stats.track('ow', { k: 'tow-called' }); stats.track('ow', { k: 'tow-ai' }); }
-  else {
-    // no one can reach you by road: a mechanic comes on a scooter and patches it where it stands
-    const o = care.roadsidePatch(money);
-    note('cash', 'A mechanic came by on his scooter', o.price ? `Patched up so it drives · ₹${o.price} in the book` : 'Patched up so it drives · pay him when you can');
-    saveNow();
-  }
+  if (help.active || cityTow.ask) return;
+  // the real drivers near you get the request first; if none takes it, a city driver comes
+  if (cityTow.request(b.dataset.help)) { stats.track('ow', { k: 'tow-asked' }); return; }
+  callCityDriver(b.dataset.help);
 }));
+$('hp-now').addEventListener('click', () => { const k = cityTow.giveUp(); if (k) callCityDriver(k); });
+
+// ---------- towing between real drivers in the shared city (src/tow.js) ----------
+// Your auto stops: the drivers within 500 m see a red request and can accept or reject it. Whoever accepts
+// drives to you, ties the rope and pulls you to the workshop or pump; the city pays them. If everyone rejects
+// or nobody answers in 20 seconds, a city driver comes instead, so no one waits for ever.
+function towEvents() {
+  for (const e of cityTow.events.splice(0)) {
+    if (e.type === 'nobody') { note('info', 'No driver nearby took the request', 'A city driver is on the way'); callCityDriver(e.kind); }
+    if (e.type === 'left') { note('warn', `${e.name} had to go`, 'A city driver is coming instead'); callCityDriver(e.kind); }
+    if (e.type === 'coming') { note('info', `${e.name} accepted your request`, 'Stay where you are · they are driving to you'); stats.track('ow', { k: 'tow-player-coming' }); }
+    if (e.type === 'tied') { note('info', 'Rope tied', `${e.name} is towing you to ${e.place.name}`); rides.abandon({ night: false }); }
+    if (e.type === 'arrived') { note('cash', `${e.name} got you to ${e.place.name}`, 'Ellam sheriyaakum! · the city pays the helper'); city.warm(player.pos, 200); saveNow(); stats.track('ow', { k: 'tow-player-done' }); }
+    if (e.type === 'hooked') { note('info', `Rope tied to ${e.name}’s auto`, `Take it slow to ${e.place?.name ?? 'the workshop'} · they follow your track`); if (e.place) setWaypoint({ kind: e.place.kind ?? 'workshop', name: e.place.name, x: e.place.x, z: e.place.z }); }
+    if (e.type === 'paid') { D.money += e.pay; sound.cash(); note('cash', `${e.name}: “Thanks, machaa!”`, `You towed them to ${e.place?.name ?? 'safety'} · the city paid you ₹${e.pay}`); clearWaypoint(); saveNow(); stats.track('ow', { k: 'tow-player-paid', amt: e.pay }); }
+    if (e.type === 'cancelled') { note('info', `${e.name} doesn’t need the tow any more`, ''); clearWaypoint(); }
+    if (e.type === 'taken') { note('info', `Someone else is going for ${e.name}`, ''); clearWaypoint(); }
+  }
+  // while you drive to them, the route follows their auto
+  const g = cityTow.give;
+  if (g && !g.tied && waypoint?.place.kind === 'driver' && waypoint.place.id === g.id) { const r = cityNet.remotes.get(g.id); if (r) { waypoint.place.x = r.pos.x; waypoint.place.z = r.pos.z; } }
+}
+// the red request the nearby drivers get (and, once accepted, how the tow is going)
+function drawTowOffer() {
+  const el = $('towoffer'), g = cityTow.give;
+  const free = !cityTow.ask && !help.active && !care.stuck && !rides.riding && !shopAt;
+  const o = !g && free ? cityTow.offers()[0] : null;
+  el.hidden = !g && !o;
+  if (el.hidden) { drawTowOffer.id = null; return; }
+  el.classList.toggle('going', !!g);
+  $('to-yes').hidden = !!g; $('to-no').hidden = !!g; $('to-stop').hidden = !g;
+  if (g) {
+    $('to-kind').textContent = g.tied ? 'Towing' : 'On your way';
+    $('to-title').textContent = g.tied ? `Towing ${g.name}` : `Going to help ${g.name}`;
+    $('to-text').textContent = g.tied ? `To ${g.place?.name ?? 'the workshop'} · ${Math.round((g.left ?? 0) / 10) * 10} m to go · keep it under 25 km/h` : `${Math.round((g.far ?? 0) / 10) * 10} m away · follow the white route to their auto`;
+  } else {
+    el.dataset.id = o.id;
+    if (drawTowOffer.id !== o.id) { drawTowOffer.id = o.id; sound.beep?.([660, 520], 0.5, 0.09, 'square', 1800); }   // a new request: two warning tones
+    $('to-kind').textContent = 'Breakdown · help needed';
+    $('to-title').textContent = `${o.name}’s auto has broken down`;
+    $('to-text').textContent = `${Math.round(o.dist / 10) * 10} m from you · needs a tow to ${o.place} · the city pays you about ₹${50 + Math.round((o.dist / 1000) * 15)}. Take this request?`;
+  }
+}
+$('to-yes').addEventListener('click', () => {
+  const id = $('towoffer').dataset.id, r = id && cityNet.remotes.get(id);
+  if (!r || cityTow.give) return;
+  cityTow.accept(id);
+  setWaypoint({ kind: 'driver', id, name: cityTow.name(id), x: r.pos.x, z: r.pos.z });
+  stats.track('ow', { k: 'tow-player-accept' });
+});
+$('to-no').addEventListener('click', () => { const id = $('towoffer').dataset.id; if (id) { cityTow.decline(id); stats.track('ow', { k: 'tow-player-reject' }); } });
+$('to-stop').addEventListener('click', () => { const g = cityTow.give; if (g) { cityTow.drop(); clearWaypoint(); note('info', `You let go of ${g.name}’s rope`, 'A city driver will take over'); } });
 
 // ---------- minimap ----------
 const mm = $('minimap'), mx = mm.getContext('2d');
@@ -1175,7 +1249,7 @@ const events = [];
 
 function step(dt) {
   t += dt;
-  const towing = help.state === 'towing';
+  const towing = help.state === 'towing' || cityTow.towed;
   const raw = readInput();
   if (!towing) {
     player.grip = care.grip(raining);
@@ -1187,6 +1261,8 @@ function step(dt) {
   traffic.collidePlayer(player, events);
   traffic.tick(dt);
   help.update(dt);
+  cityTow.update(dt);
+  towEvents();
   law.update(dt, t, player.pos);
   if (!towing) { rules.update(dt, player, t); police.update(dt, player); } else if (police.active) police.cancel();
   policeEvents();
@@ -1212,8 +1288,15 @@ function step(dt) {
     if (e.type === 'energy-empty') alert('Too tired: 20 km/h at most until you have a chaya', 'bad');
     if (e.type === 'petrol-low') alert(`Petrol at ${TUNE.petrolWarn}% · fill up at a pump (blue on the map)`, 'warn');
     if (e.type === 'petrol-empty') alert('Out of petrol · call for help to get towed to a pump', 'bad');
-    if (e.type === 'damaged') alert(`${PARTS[e.part].name} damaged · ${PARTS[e.part].what.toLowerCase()} · fix it at a workshop`, 'warn');
-    if (e.type === 'broken') alert(`${PARTS[e.part].name} gone`, 'bad');
+    if (e.type === 'damaged' && e.part !== 'body') alert(`${PARTS[e.part].name} damaged · ${PARTS[e.part].what.toLowerCase()} · fix it at a workshop`, 'warn');
+    if (e.type === 'broken') {
+      if (e.part === 'body') {
+        alert('The auto has broken down · call a driver for help', 'bad');
+        // the drivers near you in the shared city hear about it too
+        cityNet.chat(`My auto broke down${city.roadName(player.pos.x, player.pos.z) ? ` on ${city.roadName(player.pos.x, player.pos.z)}` : ''}. Need help!`);
+        stats.track('ow', { k: 'broke-down' });
+      } else alert(`${PARTS[e.part].name} gone`, 'bad');
+    }
     if (e.type === 'pothole') {
       sound.crash(1 + e.jolt * 1.5); shake = Math.max(shake, 0.1 + e.jolt * 0.25); rides.pothole(e.strength);
       // one tip, the first time a hole actually costs something
@@ -1261,6 +1344,7 @@ function step(dt) {
   drawPax();
   drawShop();
   drawHelp();
+  drawTowOffer();
   drawDim();
   drawMap(dt);
   updateCamera(dt);
@@ -1425,7 +1509,7 @@ function frame(now) {
   last = now;
   if (running) {
     // the other players keep moving (and see you) even with the map open or the game paused
-    const bump = cityNet.update(dt, player, camera, { riding: rides.riding, live: !paused && !mapOpen });
+    const bump = cityNet.update(dt, player, camera, { riding: rides.riding, live: !paused && !mapOpen, tow: cityTow.state() });
     if (bump) { sound.crash(bump.impact); shake = Math.min(0.6, shake + bump.impact * 0.03); note('warn', `You bumped into ${bump.who.name}`, 'Another driver in the city'); }
     if (mapOpen && cityNet.online) fmap.dirty = true;
   }
@@ -1491,4 +1575,4 @@ function makeClouds() {
 if (resumeAt && !save.fresh) enter(resumeAt); else if (save.fresh) setupScreen(); else welcomeScreen();
 
 // handy for testing from the console
-window.__ow = { cityNet, law, rules, police, fmap, toggleMap, setWaypoint, unstick, get waypoint() { return waypoint; }, city, graph, player, traffic, rides, care, help, save, sound, camera, scene, post, setPaused, enter, get hour() { return gameHour; } };
+window.__ow = { cityTow, cityNet, law, rules, police, fmap, toggleMap, setWaypoint, unstick, get waypoint() { return waypoint; }, city, graph, player, traffic, rides, care, help, save, sound, camera, scene, post, setPaused, enter, get hour() { return gameHour; } };

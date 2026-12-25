@@ -10,6 +10,7 @@ import { vcMat, palmGeometry, bananaGeometry, busGeometry, carGeometry, houseboa
 import { Posters, PosterPair } from './posters.js';
 import { buildBillboards } from './billboards.js';
 import { adPrint, AD_COUNT } from './adprints.js';
+import { StreetLights, underLights } from './streetlights.js';
 import { FILMS, POLITICAL, ADS, PARTIES, wallSlogan, paintedHotel } from './prints.js';
 import { makeMaterials, TexBucket } from './materials.js';
 
@@ -90,6 +91,7 @@ export function onRoad(x, z, margin = 0) {
 }
 
 export function buildWorld(scene) {
+  const builtFrom = scene.children.length;   // everything added from here on is the town itself
   const rand = mulberry32(20261024);
   const prand = mulberry32(919);
   const adBoards = new THREE.Group(); scene.add(adBoards);   // the ad campaign's flex hoardings   // posters + compound walls get their own stream so the town layout stays put
@@ -949,7 +951,7 @@ export function buildWorld(scene) {
         const x = vertical ? gx(k) + off : along, z = vertical ? along : gx(k) + off;
         const inCanal = z > gx(CANAL_ROW) && z < gx(CANAL_ROW + 1);
         if (inCanal) { prev = null; continue; }
-        poles.push({ x, z, ry: vertical ? 0 : Math.PI / 2 });
+        poles.push({ x, z, ry: vertical ? 0 : Math.PI / 2, dx: vertical ? -Math.sign(off) : 0, dz: vertical ? 0 : -Math.sign(off) });
         if (prand() < 0.3) {
           const sg = -Math.sign(off);
           if (vertical) posters.add(x + sg * 0.15, 2.2, z, sg, 0, 0.36, 0.52, Math.floor(prand() * posters.count), prand() < 0.6);
@@ -1458,7 +1460,9 @@ export function buildWorld(scene) {
   function setRain() { /* wetness is driven smoothly through setWet() */ }
   function setWet(w) { mats.setWet(w); puddleMat.opacity = 0.85 * w; puddles.visible = w > 0.02; }
   function setWind(w) { swayU.uWind.value = w; }
-  function setNight(n) { mats.setNight(n); for (const m of signMats) m.emissiveIntensity = n * 0.4; props.setNight?.(n); billboards.setNight(n); }
+  // a street light on every KSEB pole, the way Kerala's roads are lit
+  const streetLights = new StreetLights(scene, poles, { h: 7.1, arm: 1.7, reach: 3.5, size: 32 });
+  function setNight(n) { streetLights.setNight(n); mats.setNight(n); for (const m of signMats) m.emissiveIntensity = n * 0.4; props.setNight?.(n); billboards.setNight(n); }
 
   function update(t, dt) {
     for (const s of signals) for (const axis of ['x', 'z']) {
@@ -1470,5 +1474,7 @@ export function buildWorld(scene) {
     props.update(t, dt);
   }
 
+  // the town is drawn before the lamps' pools of light, anything that moves after them (streetlights.js)
+  for (const o of scene.children.slice(builtFrom)) if (o !== streetLights.group) underLights(o);
   return { potholes, teaStalls, billboards, setSkyline, metroX, setNight, props, shops, posterMeshes, electionGroup, setWind, setWet, mats, posterSpots: posters.spots, politicalSpots: politics.spots, colliders: col, zoneAt, alleys, signals, lmSpots, setRain, update, canal: [zc0, zc1] };
 }

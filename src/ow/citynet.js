@@ -51,6 +51,9 @@ export class CityNet {
   get active() { return this.online; }
   send(msg) { this.raw(msg); }
   member(id) { return this.roster.get(id); }
+  // what towing between drivers (src/tow.js) asks of a room
+  fresh(r) { return !!r && r.seen && performance.now() - r.last < 6000; }
+  distTo(id) { const r = this.remotes.get(id); return r && this.player ? Math.hypot(r.pos.x - this.player.pos.x, r.pos.z - this.player.pos.z) : Infinity; }
   // the drivers who can hear you right now
   // a line of text to the drivers around you (the server only passes it to those within 150 m)
   chat(text) {
@@ -184,12 +187,12 @@ export class CityNet {
   }
 
   // every frame; returns a bump if you drove into another player
-  update(dt, player, camera, { riding = false, live = true } = {}) {
+  update(dt, player, camera, { riding = false, live = true, tow = null } = {}) {
     this.player = player;
     if (!this.online) return null;
     if ((this.sendT -= dt) <= 0) {
       this.sendT = 1 / RATE;
-      this.raw({ t: 's', x: player.pos.x, z: player.pos.z, h: player.heading, v: player.speed, p: riding ? 1 : 0, k: this.talking ? 1 : 0 });
+      this.raw({ t: 's', x: player.pos.x, z: player.pos.z, h: player.heading, v: player.speed, p: riding ? 1 : 0, k: this.talking ? 1 : 0, ...tow });
     }
     const now = performance.now(), [W, H] = viewSize();
     let bump = null;
