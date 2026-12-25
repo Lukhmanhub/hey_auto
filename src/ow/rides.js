@@ -65,9 +65,10 @@ export class Rides {
       const d = pool[Math.floor(Math.random() * pool.length)];
       const straight = Math.hypot(d.x - from.x, d.z - from.z);
       // a short hop across town: about 1 to 2 minutes of driving (players found 3-4 km trips dragged on)
-      if (straight < 200 || straight > 750) continue;   // short city hops: players found 1 km+ trips dragged
+      if (straight < 150 || straight > 480) continue;   // short city hops, under a minute or so: players found even 1 km trips long
       const r = this.graph.route(from.x, from.z, d.x, d.z);
-      if (!r || r.len < 280 || r.len > 1000) continue;
+      // and no trips that go the long way round the one-ways (unless nothing better turns up)
+      if (!r || r.len < 200 || r.len > 650 || (k < 40 && r.len > straight * 1.6)) continue;
       return { place: d, route: r };
     }
     return null;

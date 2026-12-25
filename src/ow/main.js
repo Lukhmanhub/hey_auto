@@ -324,7 +324,7 @@ $('mic-try').addEventListener('click', async () => {
 }
 const actions = {
   horn: (on) => horn(on),
-  camera: () => { camMode = (camMode + 1) % 3; },
+  camera: () => { camMode = (camMode + 1) % 3; clearCheck.soon(); },
   pause: () => setPaused(!paused),
 };
 window.addEventListener('keydown', (e) => {
@@ -1316,6 +1316,7 @@ function syncModel(dt) {
 const _e = new THREE.Vector3(), _v = new THREE.Vector3();
 function vfxDamage(dt) {
   const dmg = D.damage, m = player.m;
+  player.skidFx(dt, vfx, wetness > 0.5);
   if (dmg.engine > 0.35) vfx.emit('engine', dmg.engine * 9, dt, () => {
     _e.set((Math.random() - 0.5) * 0.4, 0.7, -1.1); m.root.localToWorld(_e);
     vfx.puff(_e, _v.set((Math.random() - 0.5) * 0.4, 0.8, (Math.random() - 0.5) * 0.4), 1.6, [0.4, 0.2], [0.12, 0.12, 0.13, 0.25 + dmg.engine * 0.2]);

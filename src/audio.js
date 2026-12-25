@@ -77,6 +77,7 @@ export class Sound {
     this.rainL = loop('bandpass', 2400, 0.4);
     this.road = loop('lowpass', 260, 0.7);
     this.crowd = loop('bandpass', 900, 1.6);
+    this.skid = loop('bandpass', 1350, 7);      // tyres sliding: a narrow, howling band of noise
     // chatter: wobble the crowd filter so it sounds like voices rather than hiss
     const wob = ctx.createOscillator(); wob.frequency.value = 3.3;
     const wobG = ctx.createGain(); wobG.gain.value = 350;
@@ -128,6 +129,10 @@ export class Sound {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const speed = Math.abs(player.speed), throttle = player.throttle;
+    // tyre squeal while sliding (a duller hiss on a wet road)
+    const slide = player.slide ?? 0, wetRoad = (env.wet ?? 0) > 0.5;
+    this.skid.g.gain.setTargetAtTime(slide * (wetRoad ? 0.1 : 0.22), t, 0.05);
+    this.skid.f.frequency.setTargetAtTime((wetRoad ? 2600 : 1250) + slide * 350, t, 0.08);
     const f = 24 + speed * 3.3 + throttle * 7;
     this.o1.frequency.setTargetAtTime(f, t, 0.08);
     this.o2.frequency.setTargetAtTime(f * 0.5, t, 0.08);

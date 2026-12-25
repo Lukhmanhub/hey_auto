@@ -331,7 +331,7 @@ let running = false, paused = false, camMode = 0, raining = false, muted = false
 const live = liveCount({ playing: () => running });
 const actions = {
   horn: (on) => sound.horn(on),
-  camera: () => { camMode = (camMode + 1) % 3; },
+  camera: () => { camMode = (camMode + 1) % 3; clearCheck.soon(); },
   radio: (back) => { back ? sound.radio?.prev() : sound.radio?.next(); stationNote(sound.radio); },
   radioPower: () => { if (!sound.radio) return; sound.radio.power(); stationNote(sound.radio); },
   rain: () => toggleRain(),
@@ -461,7 +461,7 @@ function syncPauseExtras() {
   document.getElementById('p-mute').classList.toggle('on', !muted);
   document.querySelectorAll('#p-cam button').forEach((b) => b.classList.toggle('on', +b.dataset.cam === camMode));
 }
-document.querySelectorAll('#p-cam button').forEach((b) => b.addEventListener('click', () => { camMode = +b.dataset.cam; syncPauseExtras(); }));
+document.querySelectorAll('#p-cam button').forEach((b) => b.addEventListener('click', () => { camMode = +b.dataset.cam; clearCheck.soon(); syncPauseExtras(); }));
 document.querySelectorAll('[data-radio]').forEach((b) => b.addEventListener('click', () => {
   const r = sound.radio; if (!r) return;
   const v = b.dataset.radio;
@@ -567,6 +567,7 @@ function syncTowed(dt) {
 const _de = new THREE.Vector3(), _dv = new THREE.Vector3();
 function vfxDamage(dt) {
   const dmg = car.damage, m = player.m;
+  player.skidFx(dt, vfx, wetness > 0.5);
   if (dmg.engine > 0.35) vfx.emit('engine', dmg.engine * 9, dt, () => {
     _de.set((Math.random() - 0.5) * 0.4, 0.7, -1.1); m.root.localToWorld(_de);
     vfx.puff(_de, _dv.set((Math.random() - 0.5) * 0.4, 0.8, (Math.random() - 0.5) * 0.4), 1.6, [0.4, 0.2], [0.12, 0.12, 0.13, 0.25 + dmg.engine * 0.2]);

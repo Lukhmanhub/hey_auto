@@ -299,11 +299,13 @@ export function updateHumans(dt, camera) {
   for (let i = all.length - 1; i >= 0; i--) {
     const h = all[i];
     if (!h.group.parent && !h.keep) { all.splice(i, 1); continue; }
-    if (!h.group.visible) continue;
     h.group.getWorldPosition(_p);
     const d = _p.distanceTo(camera.position);
-    h.root.visible = d < 85;                       // lost in the haze beyond this anyway
-    if (!h.root.visible) continue;
+    // lost in the haze beyond 85 m anyway. A hidden person's 65 bones are taken out of the scene altogether:
+    // left in, every one of them was still walked through each frame (most of the town's scene was far-off bones)
+    const near = h.group.visible && d < (h.root.parent ? 90 : 85);
+    if (near !== !!h.root.parent) { if (near) h.group.add(h.root); else h.group.remove(h.root); }
+    if (!near) continue;
     const shadow = d < shadowDist;                  // skinned shadows are costly: only the people right around you
     if (h.shadow !== shadow) { h.shadow = shadow; h.root.traverse((n) => { if (n.isMesh) n.castShadow = shadow; }); }
     const every = d < 35 ? 1 : d < 70 ? 2 : 4;

@@ -114,11 +114,12 @@ export class Missions {
       if (this.r() < 0.7) {
         const k = kinds[Math.floor(this.r() * kinds.length)];
         const s = this.world.lmSpots[k];
-        if (Math.hypot(s.x - p.x, s.z - p.z) < 110) continue;
+        const far = Math.hypot(s.x - p.x, s.z - p.z);
+        if (far < 110 || (far > 320 && tries < 22)) continue;   // short hops: players found cross-town trips long
         this.lastLandmark = k;
         return { ...s };
       }
-      const s = this.randomSpot(130, 400);
+      const s = this.randomSpot(110, 280);
       const [h, hm] = HOUSES[Math.floor(this.r() * HOUSES.length)];
       const ml = h === 'Puthenveedu' ? hm : `${hm} വീട്`;
       return { ...s, name: `${h} House`, ml, short: h === 'Puthenveedu' ? h : `${h} veedu`, shortMl: ml };
