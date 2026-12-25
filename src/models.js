@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Bucket, paint, FONT_PAINT } from './util.js';
-import { AD_COUNT, adPrint, adFlex } from './adprints.js';
+import { AD_COUNT, AUTO_AD_COUNT as AUTO_ADS, adPrint, adFlex } from './adprints.js';
 import { humansReady, createHuman } from './humans.js';
 import { tuktukReady, tuktukPlayer, tuktukWhole, livery, TUK } from './tuktuk.js';
 export { tuktukReady };
@@ -90,11 +90,11 @@ function decal(key, draw, w, h) {
   return decalCache.get(key);
 }
 // Ads on the back canopy, the way Kochi autos carry them (src/adprints.js)
-export const AUTO_AD_COUNT = AD_COUNT;
+export const AUTO_AD_COUNT = AUTO_ADS;
 const adPlane = adPrint;
 // the ad panel, centred on the back canopy above the quote (classic auto coordinates; tukBackDecals shifts it)
 export function autoAd(i) {
-  const m = adPlane(i, 0.9, 0.52);
+  const m = adPlane(i, 0.9, 0.52, AUTO_ADS);
   m.position.set(0, 1.51, -1.33); m.rotation.y = Math.PI;
   return m;
 }

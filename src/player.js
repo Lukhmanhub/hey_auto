@@ -13,16 +13,14 @@ export const TOP = { road: 21, footpath: 10, alley: 12, yard: 9, paddy: 8, grass
 // too fast for the speed or by locking the back wheel with the handbrake, and the auto slides.
 //   ↑ / W   throttle
 //   ↓ / S   foot brake, firmer the longer you hold it; once stopped (and after a short pause) it reverses
-//   Space   handbrake: locks the back wheel. At speed with some steering the tail steps out (a drift)
+//   Space   handbrake: a hard stop, and it holds the auto parked. It does not slide the tail out (players asked for the plain one)
 const STEP = 1 / 120;          // the physics runs in steps this small whatever the frame rate, so it feels the same at 30 and 144 fps
 const GRIP = 10.5;             // sideways tyre grip on dry tarmac, m/s² (a little more than 1 g: game tyres)
 const OVERSTEER = 1.05;        // how much more turn than the tyres can hold the steering may ask for (the rest is a gentle slide)
 const ZONE_GRIP = { road: 1, footpath: 0.95, alley: 0.9, yard: 0.85, grass: 0.7, paddy: 0.55 };
-const ENGINE = 7.6, BRAKE_SOFT = 5, BRAKE_FULL = 10, BRAKE_RAMP = 0.45, HAND = 5.5, REVERSE = 3.4, REVERSE_TOP = 4.5;
+const ENGINE = 7.6, BRAKE_SOFT = 5, BRAKE_FULL = 10, BRAKE_RAMP = 0.45, HAND = 13, REVERSE = 3.4, REVERSE_TOP = 4.5;
 const REVERSE_WAIT = 0.22;     // seconds at a standstill with ↓ held before reverse engages (braking to a stop doesn't shoot you backwards)
-const HB_REAR = 0.4;           // share of sideways grip left with the back wheel locked
-const HB_YAW = 1.45;
-const ALIGN = 3.2, HB_ALIGN = 1.5; // how strongly a slide straightens itself, per radian of drift angle (1/s)           // the tail swinging out turns the nose this much faster
+const ALIGN = 3.2;             // how strongly a slide straightens itself, per radian of slide angle (1/s)
 
 export class Player {
   constructor(scene, x, z, heading, look) {
@@ -77,7 +75,7 @@ export class Player {
     } else { this.brakeT = 0; this.stillT = 0; }
     if (fwd && !input.down) this.stillT = 0;
     a -= v * 0.04 + Math.sign(v) * 0.2;                          // air and rolling drag
-    if (hb) a -= Math.sign(v) * Math.min((Math.abs(v) > 3.5 && want ? HAND * 0.45 : HAND) * grip, Math.abs(v) / h);   // mid-drift the locked wheel is sliding sideways: it slows you less
+    if (hb) a -= Math.sign(v) * Math.min(HAND * grip, Math.abs(v) / h);
     if (v > top) a -= (v - top) * 2.5;
     if (this.zone === 'paddy') a -= v * 0.4;
     v += a * h;
@@ -91,16 +89,14 @@ export class Player {
     this.steer += clamp(want * maxSteer - this.steer, -rate * h, rate * h);
     this.steer = clamp(this.steer, -0.6, 0.6);
 
-    // ---- turning the nose. The front wheel sets it; with the back wheel locked the tail swings out too
-    const drifting = hb && Math.abs(v) > 3.5;
+    // ---- turning the nose: the front wheel sets it
     let yaw = (v * Math.tan(this.steer)) / WHEELBASE;
-    const yawMax = ((hold * OVERSTEER) / Math.max(Math.abs(v), 2.5)) * (drifting ? HB_YAW : 1);
-    if (drifting) yaw *= HB_YAW;
+    const yawMax = ((hold * OVERSTEER) / Math.max(Math.abs(v), 2.5));
     yaw = clamp(yaw, -yawMax, yawMax);
     // a sliding auto wants to point the way it is going: the further the nose is from the direction of travel,
-    // the harder it is pulled back (weakly with the back wheel locked, so a drift holds an angle instead of spinning)
+    // the harder it is pulled back
     const total = Math.hypot(v, s);
-    if (total > 2 && Math.abs(s) > 0.05) yaw -= Math.atan2(-s, Math.abs(v)) * Math.sign(v || 1) * (drifting ? HB_ALIGN : ALIGN) * Math.min(1, total / 6);
+    if (total > 2 && Math.abs(s) > 0.05) yaw -= Math.atan2(-s, Math.abs(v)) * Math.sign(v || 1) * ALIGN * Math.min(1, total / 6);
     // a slide carries the turn on for a moment after the wheel straightens (the tail is still coming round)
     this.yawRate += (yaw - this.yawRate) * Math.min(1, h * (Math.abs(s) > 1.5 ? 5 : 11));
     const d = this.yawRate * h;
@@ -110,10 +106,10 @@ export class Player {
     [v, s] = [v * cs + s * sn, s * cs - v * sn];
 
     // ---- tyres pull the sideways motion back in, as hard as they can hold
-    const side = hold * (drifting ? HB_REAR : input.down && fwd ? 0.88 : 1);
+    const side = hold * ((input.down || hb) && fwd ? 0.88 : 1);
     s += clamp(-s, -side * h, side * h);
     // sliding tyres scrub speed off
-    if (Math.abs(s) > 0.5) v -= Math.sign(v) * Math.min(Math.abs(v), Math.abs(s) * (drifting ? 0.2 : 0.5) * h);
+    if (Math.abs(s) > 0.5) v -= Math.sign(v) * Math.min(Math.abs(v), Math.abs(s) * 0.5 * h);
 
     this.speed = v; this.slip = s;
     this.handbrake = hb;

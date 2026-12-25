@@ -7,14 +7,18 @@ import * as THREE from 'three';
 //    over a blurred, darkened stretch of itself, the way printers fill a wide board from a square design
 export const AD_FILES = [[19, 613 / 640], [20, 546 / 640], [21, 640 / 434], [22, 640 / 521], [23, 640 / 577], [24, 640 / 394], [25, 640 / 517]];
 export const AD_COUNT = AD_FILES.length;
+// more of the campaign, printed only for the backs of autos (wide banners: they fit the canopy panel)
+const AUTO_FILES = [[26, 800 / 205], [27, 800 / 379], [28, 800 / 318], [29, 800 / 418]];
+const PRINT_FILES = [...AD_FILES, ...AUTO_FILES];
+export const AUTO_AD_COUNT = PRINT_FILES.length;
 const small = () => document.documentElement.classList.contains('touch');
-const norm = (i) => ((Math.floor(i) % AD_COUNT) + AD_COUNT) % AD_COUNT;
+const norm = (i, n = AD_COUNT) => ((Math.floor(i) % n) + n) % n;
 
-function atlas(cw, ch, cols, rows, draw) {
+function atlas(cw, ch, cols, rows, draw, files = AD_FILES) {
   const c = document.createElement('canvas'); c.width = cols * cw; c.height = rows * ch;
   const x = c.getContext('2d'); x.fillStyle = '#f4f1e8'; x.fillRect(0, 0, c.width, c.height);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  AD_FILES.forEach(([n], i) => {
+  files.forEach(([n], i) => {
     const img = new Image(); img.crossOrigin = 'anonymous';
     img.onload = () => { x.save(); x.beginPath(); x.rect((i % cols) * cw, Math.floor(i / cols) * ch, cw, ch); x.clip(); draw(x, img, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch); x.restore(); tex.needsUpdate = true; };
     img.src = `${import.meta.env.BASE_URL}posters/real-ads/${n}.jpg`;
@@ -35,15 +39,16 @@ function prints() {
   if (P) return P;
   const C = small() ? 256 : 512;
   // printed vinyl with a thin white border
-  P = atlas(C, C, 4, 2, (x, img, cx, cy, w, h) => { const b = Math.round(w * 0.03); x.drawImage(img, cx + b, cy + b, w - 2 * b, h - 2 * b); });
+  P = atlas(C, C, 4, 3, (x, img, cx, cy, w, h) => { const b = Math.round(w * 0.03); x.drawImage(img, cx + b, cy + b, w - 2 * b, h - 2 * b); }, PRINT_FILES);
   P.mat = new THREE.MeshStandardMaterial({ map: P.tex, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2 });
   return P;
 }
 // one ad print fitted inside maxW x maxH, keeping the ad's own shape (a shared geometry: don't dispose)
-export function adPrint(i, maxW, maxH) {
-  const k = norm(i), A = prints();
+// pool: how many of the prints to choose among (AUTO_AD_COUNT adds the auto-only banners)
+export function adPrint(i, maxW, maxH, pool = AD_COUNT) {
+  const k = norm(i, pool), A = prints();
   const g = geo(`p${k}_${maxW}_${maxH}`, () => {
-    const asp = AD_FILES[k][1];
+    const asp = PRINT_FILES[k][1];
     let w = maxH * asp, h = maxH;
     if (w > maxW) { w = maxW; h = w / asp; }
     return uvPlane(w, h, k, A);
